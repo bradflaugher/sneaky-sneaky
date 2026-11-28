@@ -57,6 +57,7 @@ export class Input {
         } else {
           this.gamepadActive = false;
         }
+        this.gamepad.captureBaseline();
       },
       { passive: true },
     );
@@ -66,6 +67,7 @@ export class Input {
         return;
       }
       this.gamepadActive = false;
+      this.gamepad.captureBaseline();
       this._gesture();
       if (e.repeat) {
         if (KEYMAP[e.code] || e.code.startsWith('Arrow')) e.preventDefault();

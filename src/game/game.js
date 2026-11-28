@@ -543,7 +543,12 @@ export class Game {
     this.save.settings.mute = m;
     storeSave(this.save);
     this.ui.setMute(m);
-    if (this.state === 'playing') this.ui.toast(m ? 'SOUND OFF' : 'SOUND ON', 1);
+    if (!m && this.input.gamepadActive && (!this.audio.ctx || this.audio.ctx.state !== 'running')) {
+      this._audioHintShown = true;
+      this.ui.toast('Tap or press a key for sound', 2.8);
+    } else if (this.state === 'playing') {
+      this.ui.toast(m ? 'SOUND OFF' : 'SOUND ON', 1);
+    }
   }
 
   toggleStyle() {

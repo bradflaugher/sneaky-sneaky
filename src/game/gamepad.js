@@ -147,17 +147,24 @@ export class GamepadPoller {
     this._getGamepads = getGamepads;
     this._activeIndex = -1;
     this._prevButtons = [];
-    this._prevAxes = [0, 0, 0, 0];
+    this._baselineAxes = [0, 0, 0, 0];
+    this._lastAxes = [0, 0, 0, 0];
     this._navDir = 0;
     this._navTimer = 0;
     this._navXDir = 0;
     this._navXTimer = 0;
   }
 
+  /** Lock current stick position as baseline so steady drift won't reclaim control. */
+  captureBaseline() {
+    this._baselineAxes = [...this._lastAxes];
+  }
+
   reset() {
     this._activeIndex = -1;
     this._prevButtons = [];
-    this._prevAxes = [0, 0, 0, 0];
+    this._baselineAxes = [0, 0, 0, 0];
+    this._lastAxes = [0, 0, 0, 0];
     this._navDir = 0;
     this._navTimer = 0;
     this._navXDir = 0;
@@ -210,7 +217,8 @@ export class GamepadPoller {
     if (switchedPad) {
       this._activeIndex = index;
       this._prevButtons = [];
-      this._prevAxes = [0, 0, 0, 0];
+      this._baselineAxes = [0, 0, 0, 0];
+      this._lastAxes = [0, 0, 0, 0];
       this._navDir = 0;
       this._navTimer = 0;
       this._navXDir = 0;
@@ -282,12 +290,13 @@ export class GamepadPoller {
     const navX = this._stepNav(navXIntent, dt, '_navXDir', '_navXTimer');
 
     const active = anyHeld || left.mag > 0 || right.mag > 0;
-    const [plx, ply, prx, pry] = this._prevAxes;
+    this._lastAxes = [left.x, left.y, right.x, right.y];
+    const [blx, bly, brx, bry] = this._baselineAxes;
     const stickMoved =
-      Math.hypot(left.x - plx, left.y - ply) > STICK_DELTA_THRESHOLD ||
-      Math.hypot(right.x - prx, right.y - pry) > STICK_DELTA_THRESHOLD;
-    this._prevAxes = [left.x, left.y, right.x, right.y];
+      Math.hypot(left.x - blx, left.y - bly) > STICK_DELTA_THRESHOLD ||
+      Math.hypot(right.x - brx, right.y - bry) > STICK_DELTA_THRESHOLD;
     const freshActive = anyPressed || stickMoved;
+    if (freshActive) this._baselineAxes = [left.x, left.y, right.x, right.y];
 
     return {
       connected: true,

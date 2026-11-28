@@ -216,3 +216,23 @@ test('GamepadPoller: freshActive ignores steady stick drift but triggers on fres
   const f4 = poller.poll(0.016, [makePad({ axes: [0.95, 0, 0, 0] })]);
   assert.equal(f4.freshActive, true);
 });
+
+test('GamepadPoller: gradual stick ramp accumulates past baseline to reclaim control', () => {
+  const poller = new GamepadPoller();
+  // Stick starts resting at a slight drift, then touch/keyboard captures baseline
+  poller.poll(0.016, [makePad({ axes: [0.3, 0, 0, 0] })]);
+  poller.captureBaseline();
+
+  // Steady drift stays ignored
+  assert.equal(poller.poll(0.016, [makePad({ axes: [0.3, 0, 0, 0] })]).freshActive, false);
+
+  // Small gradual increments (each < STICK_DELTA_THRESHOLD) accumulate against baseline
+  let reclaimed = false;
+  for (let v = 0.34; v <= 0.7; v += 0.04) {
+    if (poller.poll(0.016, [makePad({ axes: [v, 0, 0, 0] })]).freshActive) {
+      reclaimed = true;
+      break;
+    }
+  }
+  assert.equal(reclaimed, true);
+});
