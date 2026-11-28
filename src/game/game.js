@@ -85,6 +85,7 @@ export class Game {
 
     this.audio = new GameAudio();
     this.audio.muted = !!this.save.settings.mute;
+    this._audioHintShown = false;
     this.input = new Input(canvas, {
       stick: document.getElementById('stick'),
       knob: document.getElementById('stick-knob'),
@@ -119,7 +120,7 @@ export class Game {
     document.addEventListener('webkitfullscreenchange', onFsChange);
     document.addEventListener('click', (e) => {
       if (e.target instanceof HTMLButtonElement) {
-        this.audio.unlock();
+        if (e.isTrusted) this.audio.unlock();
         this.audio.ui();
       }
     });
@@ -335,6 +336,7 @@ export class Game {
   }
 
   showTitle() {
+    this.input.suppressNavUntilNeutral();
     this.ui.setMode(this.mode, false);
     this.ui.setTitle({ seed: this.run.seed, setupLine: describeSetup(this.setup), dossiers: modeCaseFiles(this.save) });
     this.ui.show('title');
@@ -407,6 +409,7 @@ export class Game {
     this.returnTo = this.state === 'paused' ? 'paused' : 'title';
     this.themeBefore = this.setup.theme;
     this.state = 'setup';
+    this.input.suppressNavUntilNeutral();
     this.setupPanel.open(this.setup, this.returnTo === 'paused', this.returnTo === 'paused' && this.mode === 'infinite');
     this.ui.setSetupLine(describeSetup(this.setup), describeRun(this.returnTo === 'paused' ? this.run.roomNo : 1, this.setup));
     this.ui.setHud(false);
@@ -417,7 +420,7 @@ export class Game {
   startRun(mode = this.mode) {
     if (this.state !== 'title') return;
     this.mode = mode === 'infinite' ? 'infinite' : 'mission';
-    this.audio.unlock();
+    if (!this.input.gamepadActive) this.audio.unlock();
     this.audio.uiBig();
     this.run.roomNo = 1;
     this.run.streak = 0;
@@ -434,7 +437,7 @@ export class Game {
     this.modeBeforeCase = this.mode;
     this.mode = 'case';
     this.activeCase = entry;
-    this.audio.unlock();
+    if (!this.input.gamepadActive) this.audio.unlock();
     this.audio.uiBig();
     this.run.roomNo = 1;
     this.run.streak = 0;
@@ -468,6 +471,10 @@ export class Game {
     const eyebrow = this.activeCase ? `CASE FILE · ${this.activeCase.caseId}` : `${infinite ? 'ENDLESS RUN · ROOM' : 'ISSUE'} #${String(this.run.roomNo).padStart(2, '0')}`;
     this.ui.banner(`${eyebrow} · ${room.venue}`, `${loot.mission.verb}: ${loot.name}`, tipNow || loot.tagline, tipNow ? 3.4 : 1.8);
     this.ui.hintKeys();
+    if (this.input.gamepadActive && !this._audioHintShown && !this.audio.muted && (!this.audio.ctx || this.audio.ctx.state !== 'running')) {
+      this._audioHintShown = true;
+      this.ui.toast('Tap or press a key for sound', 2.8);
+    }
   }
 
   nextRoom() {
@@ -495,6 +502,7 @@ export class Game {
   pause() {
     if (this.state !== 'playing') return;
     this.state = 'paused';
+    this.input.suppressNavUntilNeutral();
     this.audio.stopMusic();
     this.ui.show('pause');
   }
@@ -509,12 +517,14 @@ export class Game {
   openVault() {
     this.returnTo = 'title';
     this.state = 'vault';
+    this.input.suppressNavUntilNeutral();
     this.ui.showVault(this.save);
   }
 
   back() {
     if (this.state !== 'vault' && this.state !== 'setup') return;
     const themeChanged = this.state === 'setup' && this.themeBefore !== this.setup.theme;
+    this.input.suppressNavUntilNeutral();
     if (this.returnTo === 'paused') {
       this.state = 'paused';
       this.ui.setHud(true);
@@ -532,13 +542,18 @@ export class Game {
   }
 
   toggleMute() {
-    this.audio.unlock();
+    if (!this.input.gamepadActive) this.audio.unlock();
     const m = !this.audio.muted;
     this.audio.setMuted(m);
     this.save.settings.mute = m;
     storeSave(this.save);
     this.ui.setMute(m);
-    if (this.state === 'playing') this.ui.toast(m ? 'SOUND OFF' : 'SOUND ON', 1);
+    if (!m && this.input.gamepadActive && (!this.audio.ctx || this.audio.ctx.state !== 'running')) {
+      this._audioHintShown = true;
+      this.ui.toast('Tap or press a key for sound', 2.8);
+    } else if (this.state === 'playing') {
+      this.ui.toast(m ? 'SOUND OFF' : 'SOUND ON', 1);
+    }
   }
 
   toggleStyle() {
@@ -578,22 +593,25 @@ export class Game {
 
   toggleFullscreen() {
     if (!this.canFullscreen()) return;
+    const onReject = () => {
+      if (this.input.gamepadActive) this.ui.toast('Tap Fullscreen button to enter fullscreen', 2.4);
+    };
     try {
       if (this.isFullscreen()) {
         const exit = document.exitFullscreen || document.webkitExitFullscreen;
-        Promise.resolve(exit?.call(document)).catch(() => {});
+        Promise.resolve(exit?.call(document)).catch(onReject);
       } else {
         const el = document.documentElement;
         if (el.requestFullscreen) {
           Promise.resolve(el.requestFullscreen({ navigationUI: 'hide' }))
             .catch(() => el.requestFullscreen())
-            .catch(() => {});
+            .catch(onReject);
         } else if (el.webkitRequestFullscreen) {
-          Promise.resolve(el.webkitRequestFullscreen()).catch(() => {});
+          Promise.resolve(el.webkitRequestFullscreen()).catch(onReject);
         }
       }
     } catch {
-      // browser declined fullscreen
+      onReject();
     }
   }
 
@@ -644,15 +662,31 @@ export class Game {
   frame(dt) {
     const input = this.input;
     input.poll(dt);
-    if (input.isTouch) this.ui.setTouch(true);
+    if (input.gamepadActive) {
+      this.ui.setTouch(false);
+      this.ui.setGamepadActive(true);
+    } else {
+      this.ui.setGamepadActive(false);
+      if (input.isTouch) this.ui.setTouch(true);
+    }
     this.time += dt;
     const t = this.time;
 
     setSpriteCamera(this.camRig.cur.yaw, this.camRig.cur.pitch);
     if (input.take('mute')) this.toggleMute();
+    if (this.state !== 'playing' && this.state !== 'loading' && this.ui.activeScreen) {
+      if (input.nav !== 0 && this.ui.moveFocus(input.nav)) this.audio.ui();
+      if (input.navX !== 0 && this.ui.adjustFocused(input.navX)) this.audio.ui();
+    }
     switch (this.state) {
       case 'title':
-        if (input.take('confirm')) this.startRun(this.mode); // Enter repeats the mode the link or the last run chose
+        if (input.take('gpConfirm')) {
+          input.take('confirm');
+          input.take('action');
+          if (!this.ui.activateFocused()) this.startRun(this.mode);
+        } else if (input.take('confirm')) {
+          this.startRun(this.mode); // Enter repeats the mode the link or the last run chose
+        }
         break;
       case 'playing':
         if (input.take('pause')) this.pause();
@@ -660,17 +694,43 @@ export class Game {
         else if (input.take('cam')) this.toggleCam();
         break;
       case 'paused':
-        if (input.take('pause')) this.resume();
+        if (input.take('pause') || input.take('back')) {
+          input.take('crouch');
+          this.resume();
+        } else if (input.take('gpConfirm')) {
+          input.take('confirm');
+          input.take('action');
+          this.ui.activateFocused();
+        }
         break;
       case 'failed':
-        if (this.failT > 0.35 && (input.take('retry') || input.take('action') || input.take('confirm'))) this.retry();
+        if (this.ui.activeScreen === 'fail' && input.take('gpConfirm')) {
+          input.take('confirm');
+          input.take('action');
+          this.ui.activateFocused();
+        } else if (this.failT > 0.35 && (input.take('retry') || input.take('action') || input.take('confirm'))) {
+          this.retry();
+        }
         break;
       case 'clear':
-        if (this.clearT > 1.2 && (input.take('confirm') || input.take('action'))) this.nextRoom();
+        if (this.clearT > 1.2 && this.ui.activeScreen === 'clear' && input.take('gpConfirm')) {
+          input.take('confirm');
+          input.take('action');
+          this.ui.activateFocused();
+        } else if (this.clearT > 1.2 && (input.take('confirm') || input.take('action'))) {
+          this.nextRoom();
+        }
         break;
       case 'setup':
       case 'vault':
-        if (input.take('pause')) this.back();
+        if (input.take('pause') || input.take('back')) {
+          input.take('crouch');
+          this.back();
+        } else if (input.take('gpConfirm')) {
+          input.take('confirm');
+          input.take('action');
+          this.ui.activateFocused();
+        }
         break;
     }
 
@@ -683,7 +743,10 @@ export class Game {
     if (this.state === 'playing' || idle) this.updateGuards(dt, this.state === 'playing');
     if (this.state === 'failed') {
       this.failT += dt;
-      if (this.failT > 0.85 && this.failT - dt <= 0.85) this.ui.showFail(this.failReason);
+      if (this.failT > 0.85 && this.failT - dt <= 0.85) {
+        this.input.suppressNavUntilNeutral();
+        this.ui.showFail(this.failReason);
+      }
       const g = this.failGuard;
       if (g) {
         g.pose.ang = approachAngle(g.pose.ang, Math.atan2(this.player.z - g.pose.z, this.player.x - g.pose.x), 9 * dt);
@@ -696,7 +759,10 @@ export class Game {
     }
     if (this.state === 'clear') {
       this.clearT += dt;
-      if (this.clearT > 0.9 && this.clearT - dt <= 0.9) this.ui.showClear(this.result);
+      if (this.clearT > 0.9 && this.clearT - dt <= 0.9) {
+        this.input.suppressNavUntilNeutral();
+        this.ui.showClear(this.result);
+      }
       animateCharacter(this.playerRig, { mode: 'alert', t }, dt);
       this.playerRig.root.rotation.y += dt * 2.5;
     }

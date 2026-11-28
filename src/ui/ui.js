@@ -7,6 +7,10 @@ import { THEMES } from '../core/themes.js';
 
 const $ = (id) => document.getElementById(id);
 const SCREENS = ['title', 'pause', 'fail', 'clear', 'vault', 'setup'];
+const KEYS_HINT_KB =
+  '<span><b>WASD</b> move</span><span><b>Shift / C</b> crouch</span><span><b>E / Space</b> action</span><span><b>Q</b> knock</span><span><b>Drag</b> orbit</span><span><b>V</b> camera</span><span><b>Esc</b> pause</span>';
+const KEYS_HINT_GP =
+  '<span><b>L-Stick</b> move</span><span><b>B / LB</b> crouch</span><span><b>A</b> action</span><span><b>X</b> knock</span><span><b>R-Stick</b> orbit</span><span><b>Y / RB</b> camera</span><span><b>Start</b> pause</span>';
 
 export const fmtTime = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 
@@ -14,6 +18,9 @@ export class UI {
   constructor(on) {
     this.on = on;
     this.touch = false;
+    this.gamepadActive = false;
+    this.activeScreen = null;
+    this._gpFocus = null;
     this._toastT = 0;
     this._bannerT = 0;
     const click = (id, name) => $(id).addEventListener('click', () => on[name]?.());
@@ -49,9 +56,110 @@ export class UI {
     document.body.classList.toggle('touch', on);
   }
 
+  setGamepadActive(on) {
+    if (this.gamepadActive === on) return;
+    this.gamepadActive = on;
+    this._syncKeysHint();
+    if (!on) this.clearGamepadFocus();
+    else if (this.activeScreen && !this._gpFocus) this.focusDefault();
+  }
+
+  _syncKeysHint() {
+    const k = $('keys-hint');
+    if (k) k.innerHTML = this.gamepadActive ? KEYS_HINT_GP : KEYS_HINT_KB;
+  }
+
+  clearGamepadFocus() {
+    if (this._gpFocus) {
+      this._gpFocus.classList.remove('gp-focus');
+      this._gpFocus = null;
+    }
+  }
+
+  _screenControls(name = this.activeScreen) {
+    if (!name) return [];
+    const root = $(`screen-${name}`);
+    if (!root || root.classList.contains('hidden')) return [];
+    return [...root.querySelectorAll('button:not([disabled]), summary, input[type="range"]:not([disabled])')].filter(
+      (el) => !el.classList.contains('hidden') && el.offsetParent !== null,
+    );
+  }
+
+  focusButton(btn) {
+    this.clearGamepadFocus();
+    if (!btn) return false;
+    this._gpFocus = btn;
+    btn.classList.add('gp-focus');
+    btn.focus({ preventScroll: true });
+    btn.scrollIntoView?.({ block: 'nearest' });
+    return true;
+  }
+
+  focusDefault() {
+    const controls = this._screenControls();
+    if (!controls.length) return false;
+    const preferred = controls.find((el) => el.classList.contains('preferred'));
+    const primary = controls.find((el) => el.classList.contains('primary'));
+    return this.focusButton(preferred || primary || controls[0]);
+  }
+
+  moveFocus(dir) {
+    const controls = this._screenControls();
+    if (!controls.length) return false;
+    const idx = controls.indexOf(this._gpFocus);
+    let next;
+    if (idx === -1) next = dir > 0 ? 0 : controls.length - 1;
+    else next = (idx + dir + controls.length) % controls.length;
+    return this.focusButton(controls[next]);
+  }
+
+  adjustFocused(dir) {
+    if (!dir || !(this._gpFocus instanceof HTMLInputElement) || this._gpFocus.type !== 'range') return false;
+    const el = this._gpFocus;
+    const step = parseFloat(el.step) || 0.05;
+    const min = el.min !== '' ? parseFloat(el.min) : -Infinity;
+    const max = el.max !== '' ? parseFloat(el.max) : Infinity;
+    const cur = parseFloat(el.value) || 0;
+    const next = Math.min(max, Math.max(min, Math.round((cur + dir * step) * 1000) / 1000));
+    if (next === cur) return false;
+    el.value = String(next);
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+    el.dispatchEvent(new Event('change', { bubbles: true }));
+    return true;
+  }
+
+  activateFocused() {
+    const controls = this._screenControls();
+    if (!controls.length) return false;
+    if (!this._gpFocus || !controls.includes(this._gpFocus)) {
+      this.focusDefault();
+      return true;
+    }
+    const target = this._gpFocus;
+    if (target instanceof HTMLInputElement && target.type === 'range') return true;
+    const prevScreen = this.activeScreen;
+    const prevId = target.id;
+    const prevIdx = controls.indexOf(target);
+    target.click();
+    // Preserve focus if the click handler synchronously rebuilt the screen's controls.
+    if (this.activeScreen === prevScreen && this.gamepadActive && !target.isConnected) {
+      const nextControls = this._screenControls();
+      if (nextControls.length) {
+        const replacement =
+          (prevId && nextControls.find((el) => el.id === prevId)) ||
+          nextControls[Math.min(prevIdx, nextControls.length - 1)];
+        this.focusButton(replacement);
+      }
+    }
+    return true;
+  }
+
   show(name) {
     if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+    this.clearGamepadFocus();
     for (const s of SCREENS) $(`screen-${s}`).classList.toggle('hidden', s !== name);
+    this.activeScreen = name || null;
+    if (name && this.gamepadActive) this.focusDefault();
   }
 
   setHud(visible) {
@@ -155,7 +263,7 @@ export class UI {
 
   /** Context action: null or { label, key, choke }. */
   setAction(a) {
-    const sig = a ? a.label : '';
+    const sig = `${a ? a.label : ''}:${this.gamepadActive ? 'g' : 'k'}`;
     if (sig === this._lastAction) return;
     this._lastAction = sig;
     const btn = $('btn-action');
@@ -165,7 +273,7 @@ export class UI {
     $('btn-action-label').textContent = a ? a.label : 'ACTION';
     const p = $('prompt');
     p.classList.toggle('on', !!a);
-    if (a) p.innerHTML = `<b>E</b>${a.text}`;
+    if (a) p.innerHTML = `<b>${this.gamepadActive ? 'A' : 'E'}</b>${a.text}`;
   }
 
   setCrouch(on) {
@@ -187,6 +295,7 @@ export class UI {
 
   /** Show the key legend, then let it fade so it never sits in a screenshot. */
   hintKeys(seconds = 7) {
+    this._syncKeysHint();
     const k = $('keys-hint');
     k.classList.remove('faded');
     clearTimeout(this._keysT);

@@ -528,11 +528,17 @@ body.touch #touch {
   transition: transform 0.05s, box-shadow 0.05s, background 0.08s;
 }
 .btn:hover,
-.btn:focus-visible {
+.btn:focus-visible,
+.btn.gp-focus {
   background: var(--yellow);
   transform: translate(-1px, -1px);
   box-shadow: 5px 5px 0 var(--ink);
   outline: none;
+}
+.btn:focus-visible,
+.btn.gp-focus {
+  outline: 3px solid var(--cyan);
+  outline-offset: 3px;
 }
 .btn:active {
   transform: translate(3px, 3px);
@@ -547,7 +553,8 @@ body.touch #touch {
   text-shadow: 2px 2px 0 var(--ink);
 }
 .btn.primary:hover,
-.btn.primary:focus-visible {
+.btn.primary:focus-visible,
+.btn.primary.gp-focus {
   background: var(--yellow);
   color: var(--ink);
   text-shadow: none;
@@ -560,7 +567,7 @@ body.touch #touch {
   font: 700 13px var(--body);
   text-transform: none;
   letter-spacing: 0;
-  padding: 4px;
+  padding: 4px 10px;
   border: none;
   box-shadow: none;
   background: transparent;
@@ -570,6 +577,15 @@ body.touch #touch {
   background: transparent;
   transform: none;
   box-shadow: none;
+}
+.btn.small:focus-visible,
+.btn.small.gp-focus {
+  background: var(--yellow);
+  color: var(--ink);
+  text-decoration: none;
+  outline: 3px solid var(--cyan);
+  outline-offset: 2px;
+  box-shadow: 3px 3px 0 var(--ink);
 }
 .row {
   display: flex;
@@ -725,7 +741,8 @@ h1 i {
   color: var(--ink);
 }
 .btn.infinite:hover,
-.btn.infinite:focus-visible {
+.btn.infinite:focus-visible,
+.btn.infinite.gp-focus {
   background: var(--dots), var(--yellow);
 }
 /* the mode a shared link (or the last run) chose: Enter starts this one */
@@ -784,9 +801,11 @@ h1 i {
   text-shadow: none;
 }
 .reroll:hover,
-.reroll:focus-visible {
+.reroll:focus-visible,
+.reroll.gp-focus {
   background: var(--yellow);
-  outline: none;
+  outline: 3px solid var(--cyan);
+  outline-offset: 2px;
 }
 .reroll:active {
   transform: translate(2px, 2px);
@@ -1117,10 +1136,12 @@ h1 i {
   opacity: 0.6;
 }
 .mini-file:hover,
-.mini-file:focus-visible {
+.mini-file:focus-visible,
+.mini-file.gp-focus {
   transform: translate(-1px, -2px) rotate(-1deg);
   box-shadow: 4px 5px 0 var(--ink);
-  outline: none;
+  outline: 3px solid var(--cyan);
+  outline-offset: 2px;
   filter: none;
 }
 .mini-file.sel {
@@ -1280,10 +1301,13 @@ h1 i {
   background: #fffaf0;
 }
 .vault-item .play-case:hover,
-.vault-item .play-case:focus-visible {
+.vault-item .play-case:focus-visible,
+.vault-item .play-case.gp-focus {
   background: var(--cyan);
   transform: translate(-1px, -1px);
   box-shadow: 4px 4px 0 var(--ink);
+  outline: 3px solid var(--ink);
+  outline-offset: 2px;
 }
 #vault-list .more {
   grid-column: 1 / -1;
@@ -1336,6 +1360,12 @@ h1 i {
   letter-spacing: 0.05em;
   text-transform: uppercase;
 }
+.chip:focus-visible,
+.chip.gp-focus {
+  outline: 3px solid var(--cyan);
+  outline-offset: 2px;
+  box-shadow: 4px 4px 0 var(--ink);
+}
 .chip.sel {
   background: var(--yellow);
   box-shadow: 4px 4px 0 var(--ink);
@@ -1361,6 +1391,12 @@ h1 i {
   letter-spacing: 0.16em;
   padding: 2px 0 8px;
 }
+.tuning summary:focus-visible,
+.tuning summary.gp-focus {
+  outline: 3px solid var(--cyan);
+  outline-offset: 2px;
+  background: var(--yellow);
+}
 .slider {
   display: block;
   margin: 8px 0 14px;
@@ -1382,6 +1418,11 @@ h1 i {
   margin: 2px 0 0;
   accent-color: var(--red);
   touch-action: none;
+}
+.slider input[type='range']:focus-visible,
+.slider input[type='range'].gp-focus {
+  outline: 3px solid var(--cyan);
+  outline-offset: 2px;
 }
 #loading {
   position: fixed;
