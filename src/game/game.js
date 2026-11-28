@@ -584,7 +584,7 @@ export class Game {
   toggleFullscreen() {
     if (!this.canFullscreen()) return;
     const onReject = () => {
-      if (this.input.gamepadActive) this.ui.toast('Press F or tap Fullscreen', 2.4);
+      if (this.input.gamepadActive) this.ui.toast('Tap Fullscreen button to enter fullscreen', 2.4);
     };
     try {
       if (this.isFullscreen()) {

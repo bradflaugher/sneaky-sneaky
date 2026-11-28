@@ -212,7 +212,7 @@ export class Input {
     const gp = this.gamepad.poll(dt);
     this.nav = gp.nav;
     this.navX = gp.navX;
-    if (gp.active) {
+    if (gp.freshActive) {
       this.gamepadActive = true;
       if (this.isTouch) {
         this.isTouch = false;
@@ -240,7 +240,7 @@ export class Input {
         x = (this.stick.x / sm) * out;
         y = (-this.stick.y / sm) * out;
       }
-    } else if (gp.move.x !== 0 || gp.move.y !== 0) {
+    } else if (this.gamepadActive && (gp.move.x !== 0 || gp.move.y !== 0)) {
       x = gp.move.x;
       y = gp.move.y;
     }
@@ -248,8 +248,8 @@ export class Input {
     this.move.y = y;
     if (k.has('KeyJ')) this.orbit.dx += 2.2 * dt;
     if (k.has('KeyL')) this.orbit.dx -= 2.2 * dt;
-    if (gp.look.x !== 0) this.orbit.dx += gp.look.x * ORBIT_YAW_SPEED * dt;
-    if (gp.look.y !== 0) this.orbit.dy += gp.look.y * ORBIT_PITCH_SPEED * dt;
+    if (this.gamepadActive && gp.look.x !== 0) this.orbit.dx += gp.look.x * ORBIT_YAW_SPEED * dt;
+    if (this.gamepadActive && gp.look.y !== 0) this.orbit.dy += gp.look.y * ORBIT_PITCH_SPEED * dt;
   }
 
   /** True once per press. */

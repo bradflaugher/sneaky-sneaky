@@ -168,3 +168,51 @@ test('GamepadPoller: menu navigation pulses immediately and repeats when held', 
   const s6 = poller.poll(0.016, [makePad({ pressed: [GP_BUTTON.A] })]);
   assert.equal(s6.edges.has('action'), true);
 });
+
+test('GamepadPoller: switches to whichever connected controller has user activity', () => {
+  const poller = new GamepadPoller();
+  const idle0 = makePad();
+  const idle1 = makePad();
+
+  // Both idle: starts on pad 0
+  const s0 = poller.poll(0.016, [idle0, idle1]);
+  assert.equal(s0.connected, true);
+  assert.equal(s0.active, false);
+
+  // Pad 1 presses X while pad 0 sits idle -> switches to pad 1
+  const s1 = poller.poll(0.016, [idle0, makePad({ pressed: [GP_BUTTON.X] })]);
+  assert.equal(s1.active, true);
+  assert.equal(s1.freshActive, true);
+  assert.equal(s1.edges.has('knock'), true);
+
+  // Pad 1 moves left stick -> stays on pad 1
+  const s2 = poller.poll(0.016, [idle0, makePad({ axes: [1, 0, 0, 0] })]);
+  assert.ok(Math.abs(s2.move.x - 1) < 1e-6);
+
+  // Pad 1 goes idle, pad 0 presses Start -> switches back to pad 0
+  const s3 = poller.poll(0.016, [makePad({ pressed: [GP_BUTTON.START] }), idle1]);
+  assert.equal(s3.edges.has('pause'), true);
+  assert.equal(s3.freshActive, true);
+});
+
+test('GamepadPoller: freshActive ignores steady stick drift but triggers on fresh input', () => {
+  const poller = new GamepadPoller();
+  const drifting = makePad({ axes: [0.45, 0, 0, 0] });
+
+  // First frame seeing large deflection triggers freshActive
+  const f1 = poller.poll(0.016, [drifting]);
+  assert.equal(f1.active, true);
+  assert.equal(f1.freshActive, true);
+
+  // Subsequent frames with the same steady drifting stick value do NOT re-trigger freshActive
+  const f2 = poller.poll(0.016, [drifting]);
+  assert.equal(f2.active, true);
+  assert.equal(f2.freshActive, false);
+
+  // A fresh button press or significant stick change DOES trigger freshActive
+  const f3 = poller.poll(0.016, [makePad({ axes: [0.45, 0, 0, 0], pressed: [GP_BUTTON.A] })]);
+  assert.equal(f3.freshActive, true);
+
+  const f4 = poller.poll(0.016, [makePad({ axes: [0.95, 0, 0, 0] })]);
+  assert.equal(f4.freshActive, true);
+});

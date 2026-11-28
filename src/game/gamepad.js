@@ -6,6 +6,7 @@
 //            12 = D-Pad Up, 13 = D-Pad Down, 14 = D-Pad Left, 15 = D-Pad Right
 
 export const DEADZONE = 0.2;
+export const STICK_DELTA_THRESHOLD = 0.15;
 export const NAV_THRESHOLD = 0.5;
 export const NAV_REPEAT_DELAY = 0.38;
 export const NAV_REPEAT_INTERVAL = 0.14;
@@ -51,17 +52,79 @@ export function applyRadialDeadzone(rawX, rawY, deadzone = DEADZONE) {
   };
 }
 
-/** Pick the first connected gamepad, preferring `mapping === 'standard'`. */
-export function pickGamepad(gamepads) {
-  if (!gamepads) return null;
-  let fallback = null;
+/** True if a gamepad currently has any pressed button or stick beyond deadzone. */
+export function hasPadActivity(gp, deadzone = DEADZONE) {
+  if (!gp || gp.connected === false) return false;
+  const buttons = gp.buttons || [];
+  for (let i = 0; i < buttons.length; i++) {
+    if (isButtonPressed(buttons[i])) return true;
+  }
+  const axes = gp.axes || [];
+  if (applyRadialDeadzone(axes[0], axes[1], deadzone).mag > 0) return true;
+  if (applyRadialDeadzone(axes[2], axes[3], deadzone).mag > 0) return true;
+  return false;
+}
+
+/**
+ * Pick the active connected gamepad, switching to whichever connected pad
+ * produces input (preferring standard mapping) instead of locking onto an idle
+ * controller at index 0.
+ */
+export function pickActiveGamepad(gamepads, activeIndex = -1, deadzone = DEADZONE) {
+  if (!gamepads) return { pad: null, index: -1 };
+  const current = activeIndex >= 0 && activeIndex < gamepads.length ? gamepads[activeIndex] : null;
+  const currentConnected = current && current.connected !== false ? current : null;
+
+  let activeStd = null;
+  let activeStdIdx = -1;
+  let activeAny = null;
+  let activeAnyIdx = -1;
+  let firstStd = null;
+  let firstStdIdx = -1;
+  let firstAny = null;
+  let firstAnyIdx = -1;
+
   for (let i = 0; i < gamepads.length; i++) {
     const gp = gamepads[i];
     if (!gp || gp.connected === false) continue;
-    if (gp.mapping === 'standard') return gp;
-    if (!fallback) fallback = gp;
+    const isStd = gp.mapping === 'standard';
+    if (isStd && !firstStd) {
+      firstStd = gp;
+      firstStdIdx = i;
+    }
+    if (!firstAny) {
+      firstAny = gp;
+      firstAnyIdx = i;
+    }
+    if (hasPadActivity(gp, deadzone)) {
+      if (isStd && !activeStd) {
+        activeStd = gp;
+        activeStdIdx = i;
+      }
+      if (!activeAny) {
+        activeAny = gp;
+        activeAnyIdx = i;
+      }
+    }
   }
-  return fallback;
+
+  // Keep the current active pad if it is still producing input.
+  if (currentConnected && hasPadActivity(currentConnected, deadzone)) {
+    return { pad: currentConnected, index: activeIndex };
+  }
+  // Otherwise switch to whichever pad is actively producing input.
+  if (activeStd) return { pad: activeStd, index: activeStdIdx };
+  if (activeAny) return { pad: activeAny, index: activeAnyIdx };
+  // If all pads are idle, stay on the last active connected pad.
+  if (currentConnected) return { pad: currentConnected, index: activeIndex };
+  if (firstStd) return { pad: firstStd, index: firstStdIdx };
+  if (firstAny) return { pad: firstAny, index: firstAnyIdx };
+  return { pad: null, index: -1 };
+}
+
+/** Pick the first connected gamepad, preferring `mapping === 'standard'`. */
+export function pickGamepad(gamepads) {
+  return pickActiveGamepad(gamepads).pad;
 }
 
 function defaultGetGamepads() {
@@ -82,7 +145,9 @@ export class GamepadPoller {
     this.navRepeatDelay = navRepeatDelay;
     this.navRepeatInterval = navRepeatInterval;
     this._getGamepads = getGamepads;
+    this._activeIndex = -1;
     this._prevButtons = [];
+    this._prevAxes = [0, 0, 0, 0];
     this._navDir = 0;
     this._navTimer = 0;
     this._navXDir = 0;
@@ -90,7 +155,9 @@ export class GamepadPoller {
   }
 
   reset() {
+    this._activeIndex = -1;
     this._prevButtons = [];
+    this._prevAxes = [0, 0, 0, 0];
     this._navDir = 0;
     this._navTimer = 0;
     this._navXDir = 0;
@@ -123,12 +190,13 @@ export class GamepadPoller {
    * actions, menu navigation pulses, and activity flags.
    */
   poll(dt = 0, gamepads = this._getGamepads()) {
-    const gp = pickGamepad(gamepads);
+    const { pad: gp, index } = pickActiveGamepad(gamepads, this._activeIndex, this.deadzone);
     if (!gp) {
       this.reset();
       return {
         connected: false,
         active: false,
+        freshActive: false,
         anyPressed: false,
         move: { x: 0, y: 0 },
         look: { x: 0, y: 0 },
@@ -136,6 +204,17 @@ export class GamepadPoller {
         nav: 0,
         navX: 0,
       };
+    }
+
+    const switchedPad = index !== this._activeIndex;
+    if (switchedPad) {
+      this._activeIndex = index;
+      this._prevButtons = [];
+      this._prevAxes = [0, 0, 0, 0];
+      this._navDir = 0;
+      this._navTimer = 0;
+      this._navXDir = 0;
+      this._navXTimer = 0;
     }
 
     const buttons = gp.buttons || [];
@@ -203,10 +282,17 @@ export class GamepadPoller {
     const navX = this._stepNav(navXIntent, dt, '_navXDir', '_navXTimer');
 
     const active = anyHeld || left.mag > 0 || right.mag > 0;
+    const [plx, ply, prx, pry] = this._prevAxes;
+    const stickMoved =
+      Math.hypot(left.x - plx, left.y - ply) > STICK_DELTA_THRESHOLD ||
+      Math.hypot(right.x - prx, right.y - pry) > STICK_DELTA_THRESHOLD;
+    this._prevAxes = [left.x, left.y, right.x, right.y];
+    const freshActive = anyPressed || stickMoved;
 
     return {
       connected: true,
       active,
+      freshActive,
       anyPressed,
       move: { x: mx, y: my },
       look: { x: right.x, y: right.y },
