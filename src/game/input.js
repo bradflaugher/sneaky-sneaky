@@ -31,6 +31,7 @@ export class Input {
     this.shift = false;
     this.isTouch = false;
     this._hadTouch = false;
+    this._windowFocused = true;
     this.gamepadActive = false;
     this.nav = 0;
     this.navX = 0;
@@ -63,13 +64,13 @@ export class Input {
       { passive: true },
     );
     window.addEventListener('keydown', (e) => {
-      if (e.target instanceof HTMLInputElement) {
-        if (e.code === 'Escape' || e.code === 'Enter') e.target.blur();
-        return;
-      }
       this.gamepadActive = false;
       this.gamepad.captureBaseline();
       this._gesture();
+      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLSelectElement) {
+        if (e.code === 'Escape' || e.code === 'Enter') e.target.blur();
+        return;
+      }
       if (e.repeat) {
         if (KEYMAP[e.code] || e.code.startsWith('Arrow')) e.preventDefault();
         return;
@@ -90,10 +91,16 @@ export class Input {
       if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') this.shift = false;
     });
     window.addEventListener('blur', () => {
+      this._windowFocused = false;
       this.keys.clear();
       this.shift = false;
+      this.gamepadActive = false;
       this._endStick();
       this.drags.clear();
+      this.gamepad.reset();
+    });
+    window.addEventListener('focus', () => {
+      this._windowFocused = true;
       this.gamepad.reset();
     });
 
@@ -212,6 +219,13 @@ export class Input {
 
   /** Call once per frame before reading. */
   poll(dt) {
+    if (!this._windowFocused) {
+      this.move.x = 0;
+      this.move.y = 0;
+      this.nav = 0;
+      this.navX = 0;
+      return;
+    }
     const gp = this.gamepad.poll(dt);
     if (!gp.connected) {
       if (this.gamepadActive) {

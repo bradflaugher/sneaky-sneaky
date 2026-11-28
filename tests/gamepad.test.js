@@ -341,4 +341,25 @@ test('GamepadPoller: rotating a deflected stick around the rim triggers freshAct
 
   // Rotating around the rim from (1, 0) to (0, -1) triggers freshActive
   assert.equal(poller.poll(0.016, [makePad({ axes: [0, -1, 0, 0] })]).freshActive, true);
+
+  // Rotating with a slight magnitude drop (1, 0) -> (0, -0.96) also triggers freshActive
+  poller.poll(0.016, [makePad({ axes: [1, 0, 0, 0] })]);
+  poller.captureBaseline();
+  assert.equal(poller.poll(0.016, [makePad({ axes: [0, -0.96, 0, 0] })]).freshActive, true);
+});
+
+test('GamepadPoller: reset suppresses held navigation until returned to neutral', () => {
+  const poller = new GamepadPoller({ navRepeatDelay: 0.2, navRepeatInterval: 0.1 });
+  const heldDown = makePad({ pressed: [GP_BUTTON.DPAD_DOWN] });
+
+  poller.poll(0.016, [heldDown]);
+  poller.reset();
+
+  // Held D-Pad after blur/reset emits no nav pulses until released
+  assert.equal(poller.poll(0.016, [heldDown]).nav, 0);
+  assert.equal(poller.poll(0.5, [heldDown]).nav, 0);
+
+  // Returning to neutral re-arms nav
+  assert.equal(poller.poll(0.016, [makePad()]).nav, 0);
+  assert.equal(poller.poll(0.016, [heldDown]).nav, 1);
 });

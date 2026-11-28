@@ -208,9 +208,13 @@ function defaultGetGamepads() {
 function stepStickBaseline(stick, bx, by) {
   if (stick.mag <= 0) return { moved: false, bx: 0, by: 0 };
   const baseMag = Math.hypot(bx, by);
-  if (stick.mag < baseMag - 0.02) {
-    // Releasing toward neutral: shrink baseline without triggering freshActive.
-    return { moved: false, bx: stick.x, by: stick.y };
+  if (baseMag > 0 && stick.mag < baseMag) {
+    const dot = stick.x * bx + stick.y * by;
+    const perp = Math.abs(stick.x * by - stick.y * bx) / baseMag;
+    if (dot >= 0 && perp <= STICK_DELTA_THRESHOLD) {
+      // Releasing along the baseline ray toward neutral: shrink baseline without triggering freshActive.
+      return { moved: false, bx: stick.x, by: stick.y };
+    }
   }
   const moved = Math.hypot(stick.x - bx, stick.y - by) > STICK_DELTA_THRESHOLD;
   return moved ? { moved: true, bx: stick.x, by: stick.y } : { moved: false, bx, by };
@@ -275,10 +279,13 @@ export class GamepadPoller {
 
   /**
    * Reset poller state (e.g. on window blur) and baseline currently held
-   * buttons/sticks on the next poll so returning focus emits no phantom edges.
+   * buttons/sticks on the next poll so returning focus emits no phantom edges
+   * or held navigation pulses.
    */
   reset() {
     this._clearState(true);
+    this._suppressNav = true;
+    this._suppressNavX = true;
   }
 
   _stepNav(intent, dt, dirKey, timerKey, suppressKey) {
@@ -402,15 +409,18 @@ export class GamepadPoller {
       };
     }
 
-    const switchedPad = index !== this._activeIndex;
+    const prevActiveIndex = this._activeIndex;
+    const switchedPad = index !== prevActiveIndex;
     if (switchedPad) {
       this._activeIndex = index;
       this._navDir = 0;
       this._navTimer = 0;
       this._navXDir = 0;
       this._navXTimer = 0;
-      this._suppressNav = false;
-      this._suppressNavX = false;
+      if (!baselining && prevActiveIndex !== -1) {
+        this._suppressNav = false;
+        this._suppressNavX = false;
+      }
     }
 
     const buttons = gp.buttons || [];
