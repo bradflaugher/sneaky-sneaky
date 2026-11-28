@@ -52,13 +52,20 @@ export function applyRadialDeadzone(rawX, rawY, deadzone = DEADZONE) {
   };
 }
 
-/** True if a gamepad currently has any pressed button or stick beyond deadzone. */
-export function hasPadActivity(gp, deadzone = DEADZONE) {
+/** True if a gamepad currently has any pressed button. */
+export function hasButtonActivity(gp) {
   if (!gp || gp.connected === false) return false;
   const buttons = gp.buttons || [];
   for (let i = 0; i < buttons.length; i++) {
     if (isButtonPressed(buttons[i])) return true;
   }
+  return false;
+}
+
+/** True if a gamepad currently has any pressed button or stick beyond deadzone. */
+export function hasPadActivity(gp, deadzone = DEADZONE) {
+  if (!gp || gp.connected === false) return false;
+  if (hasButtonActivity(gp)) return true;
   const axes = gp.axes || [];
   if (applyRadialDeadzone(axes[0], axes[1], deadzone).mag > 0) return true;
   if (applyRadialDeadzone(axes[2], axes[3], deadzone).mag > 0) return true;
@@ -67,14 +74,18 @@ export function hasPadActivity(gp, deadzone = DEADZONE) {
 
 /**
  * Pick the active connected gamepad, switching to whichever connected pad
- * produces input (preferring standard mapping) instead of locking onto an idle
- * controller at index 0.
+ * produces input (preferring button presses over merely axis-active drifting
+ * pads, and standard mapping over non-standard).
  */
 export function pickActiveGamepad(gamepads, activeIndex = -1, deadzone = DEADZONE) {
   if (!gamepads) return { pad: null, index: -1 };
   const current = activeIndex >= 0 && activeIndex < gamepads.length ? gamepads[activeIndex] : null;
   const currentConnected = current && current.connected !== false ? current : null;
 
+  let buttonStd = null;
+  let buttonStdIdx = -1;
+  let buttonAny = null;
+  let buttonAnyIdx = -1;
   let activeStd = null;
   let activeStdIdx = -1;
   let activeAny = null;
@@ -96,6 +107,16 @@ export function pickActiveGamepad(gamepads, activeIndex = -1, deadzone = DEADZON
       firstAny = gp;
       firstAnyIdx = i;
     }
+    if (hasButtonActivity(gp)) {
+      if (isStd && !buttonStd) {
+        buttonStd = gp;
+        buttonStdIdx = i;
+      }
+      if (!buttonAny) {
+        buttonAny = gp;
+        buttonAnyIdx = i;
+      }
+    }
     if (hasPadActivity(gp, deadzone)) {
       if (isStd && !activeStd) {
         activeStd = gp;
@@ -108,11 +129,16 @@ export function pickActiveGamepad(gamepads, activeIndex = -1, deadzone = DEADZON
     }
   }
 
-  // Keep the current active pad if it is still producing input.
+  // Prefer button activity (a button press on another pad beats a drifting current pad).
+  if (currentConnected && hasButtonActivity(currentConnected)) {
+    return { pad: currentConnected, index: activeIndex };
+  }
+  if (buttonStd) return { pad: buttonStd, index: buttonStdIdx };
+  if (buttonAny) return { pad: buttonAny, index: buttonAnyIdx };
+  // Otherwise keep the current active pad if it has axis activity.
   if (currentConnected && hasPadActivity(currentConnected, deadzone)) {
     return { pad: currentConnected, index: activeIndex };
   }
-  // Otherwise switch to whichever pad is actively producing input.
   if (activeStd) return { pad: activeStd, index: activeStdIdx };
   if (activeAny) return { pad: activeAny, index: activeAnyIdx };
   // If all pads are idle, stay on the last active connected pad.

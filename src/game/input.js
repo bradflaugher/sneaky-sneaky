@@ -30,6 +30,7 @@ export class Input {
     this.orbit = { dx: 0, dy: 0, zoom: 0 };
     this.shift = false;
     this.isTouch = false;
+    this._hadTouch = false;
     this.gamepadActive = false;
     this.nav = 0;
     this.navX = 0;
@@ -214,9 +215,17 @@ export class Input {
     const gp = this.gamepad.poll(dt);
     this.nav = gp.nav;
     this.navX = gp.navX;
-    if (gp.freshActive) {
+    if (!gp.connected) {
+      if (this.gamepadActive) {
+        this.gamepadActive = false;
+        if (this._hadTouch || window.matchMedia?.('(pointer: coarse)').matches) {
+          this.isTouch = true;
+        }
+      }
+    } else if (gp.freshActive) {
       this.gamepadActive = true;
       if (this.isTouch) {
+        this._hadTouch = true;
         this.isTouch = false;
         this._endStick();
       }

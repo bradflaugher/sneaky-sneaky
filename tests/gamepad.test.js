@@ -236,3 +236,17 @@ test('GamepadPoller: gradual stick ramp accumulates past baseline to reclaim con
   }
   assert.equal(reclaimed, true);
 });
+
+test('GamepadPoller: button press on pad #2 overrides a drifting pad #1', () => {
+  const poller = new GamepadPoller();
+  const drifting0 = makePad({ axes: [0.35, 0, 0, 0] });
+  const idle1 = makePad();
+
+  // Pad 0 starts active with slight drift
+  poller.poll(0.016, [drifting0, idle1]);
+
+  // Pad 1 presses A while pad 0 is still drifting -> switches to pad 1
+  const s = poller.poll(0.016, [drifting0, makePad({ pressed: [GP_BUTTON.A] })]);
+  assert.equal(s.edges.has('action'), true);
+  assert.equal(s.freshActive, true);
+});
