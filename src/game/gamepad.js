@@ -205,6 +205,17 @@ function defaultGetGamepads() {
   return navigator.getGamepads() || [];
 }
 
+function stepStickBaseline(stick, bx, by) {
+  if (stick.mag <= 0) return { moved: false, bx: 0, by: 0 };
+  const baseMag = Math.hypot(bx, by);
+  if (stick.mag < baseMag - 0.02) {
+    // Releasing toward neutral: shrink baseline without triggering freshActive.
+    return { moved: false, bx: stick.x, by: stick.y };
+  }
+  const moved = Math.hypot(stick.x - bx, stick.y - by) > STICK_DELTA_THRESHOLD;
+  return moved ? { moved: true, bx: stick.x, by: stick.y } : { moved: false, bx, by };
+}
+
 export class GamepadPoller {
   constructor({
     deadzone = DEADZONE,
@@ -220,8 +231,8 @@ export class GamepadPoller {
     this._getGamepads = getGamepads;
     this._activeIndex = -1;
     this._prevButtonsByPad = new Map();
-    this._baselineMagByPad = new Map();
-    this._lastMagByPad = new Map();
+    this._baselineAxesByPad = new Map();
+    this._lastAxesByPad = new Map();
     this._needsBaseline = false;
     this._navDir = 0;
     this._navTimer = 0;
@@ -231,10 +242,10 @@ export class GamepadPoller {
     this._suppressNavX = false;
   }
 
-  /** Lock current stick magnitudes as baseline so steady drift won't reclaim control. */
+  /** Lock current stick vectors as baseline so steady drift won't reclaim control. */
   captureBaseline() {
-    for (const [idx, mags] of this._lastMagByPad.entries()) {
-      this._baselineMagByPad.set(idx, [...mags]);
+    for (const [idx, axes] of this._lastAxesByPad.entries()) {
+      this._baselineAxesByPad.set(idx, [...axes]);
     }
   }
 
@@ -251,8 +262,8 @@ export class GamepadPoller {
   _clearState(needsBaseline) {
     this._activeIndex = -1;
     this._prevButtonsByPad.clear();
-    this._baselineMagByPad.clear();
-    this._lastMagByPad.clear();
+    this._baselineAxesByPad.clear();
+    this._lastAxesByPad.clear();
     this._needsBaseline = needsBaseline;
     this._navDir = 0;
     this._navTimer = 0;
@@ -335,21 +346,21 @@ export class GamepadPoller {
       const rawLy = axes[1] || 0;
       const left = applyRadialDeadzone(rawLx, rawLy, this.deadzone);
       const right = applyRadialDeadzone(axes[2] || 0, axes[3] || 0, this.deadzone);
-      this._lastMagByPad.set(i, [left.mag, right.mag]);
+      const curAxes = [left.x, left.y, right.x, right.y];
+      this._lastAxesByPad.set(i, curAxes);
 
       let stickMoved = false;
       if (baselining) {
-        this._baselineMagByPad.set(i, [left.mag, right.mag]);
+        this._baselineAxesByPad.set(i, curAxes);
       } else {
-        const [baseL, baseR] = this._baselineMagByPad.get(i) || [0, 0];
-        // Lower baseline as stick returns toward neutral; only outward motion triggers freshActive.
-        const effL = Math.min(baseL, left.mag);
-        const effR = Math.min(baseR, right.mag);
-        stickMoved = left.mag > effL + STICK_DELTA_THRESHOLD || right.mag > effR + STICK_DELTA_THRESHOLD;
-        if (anyPressed || stickMoved) {
-          this._baselineMagByPad.set(i, [left.mag, right.mag]);
+        const [blx, bly, brx, bry] = this._baselineAxesByPad.get(i) || [0, 0, 0, 0];
+        const lStep = stepStickBaseline(left, blx, bly);
+        const rStep = stepStickBaseline(right, brx, bry);
+        stickMoved = lStep.moved || rStep.moved;
+        if (anyPressed) {
+          this._baselineAxesByPad.set(i, curAxes);
         } else {
-          this._baselineMagByPad.set(i, [effL, effR]);
+          this._baselineAxesByPad.set(i, [lStep.bx, lStep.by, rStep.bx, rStep.by]);
         }
       }
 
@@ -364,8 +375,8 @@ export class GamepadPoller {
     for (const idx of this._prevButtonsByPad.keys()) {
       if (!connectedIndices.has(idx)) {
         this._prevButtonsByPad.delete(idx);
-        this._baselineMagByPad.delete(idx);
-        this._lastMagByPad.delete(idx);
+        this._baselineAxesByPad.delete(idx);
+        this._lastAxesByPad.delete(idx);
       }
     }
 

@@ -329,3 +329,16 @@ test('GamepadPoller: releasing a deflected stick toward neutral does not trigger
   // Pushing outward again from neutral DOES trigger freshActive
   assert.equal(poller.poll(0.016, [makePad({ axes: [0.5, 0, 0, 0] })]).freshActive, true);
 });
+
+test('GamepadPoller: rotating a deflected stick around the rim triggers freshActive', () => {
+  const poller = new GamepadPoller();
+  // Stick starts full-right, then touch/keyboard captures baseline
+  poller.poll(0.016, [makePad({ axes: [1, 0, 0, 0] })]);
+  poller.captureBaseline();
+
+  // Holding full-right stays ignored
+  assert.equal(poller.poll(0.016, [makePad({ axes: [1, 0, 0, 0] })]).freshActive, false);
+
+  // Rotating around the rim from (1, 0) to (0, -1) triggers freshActive
+  assert.equal(poller.poll(0.016, [makePad({ axes: [0, -1, 0, 0] })]).freshActive, true);
+});
