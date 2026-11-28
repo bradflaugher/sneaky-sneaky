@@ -270,6 +270,12 @@ export class Input {
     return true;
   }
 
+  suppressNavUntilNeutral() {
+    this.gamepad.suppressNavUntilNeutral();
+    this.nav = 0;
+    this.navX = 0;
+  }
+
   endFrame() {
     this.edges.clear();
     this.orbit.dx = this.orbit.dy = this.orbit.zoom = 0;

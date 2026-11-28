@@ -336,6 +336,7 @@ export class Game {
   }
 
   showTitle() {
+    this.input.suppressNavUntilNeutral();
     this.ui.setMode(this.mode, false);
     this.ui.setTitle({ seed: this.run.seed, setupLine: describeSetup(this.setup), dossiers: modeCaseFiles(this.save) });
     this.ui.show('title');
@@ -408,6 +409,7 @@ export class Game {
     this.returnTo = this.state === 'paused' ? 'paused' : 'title';
     this.themeBefore = this.setup.theme;
     this.state = 'setup';
+    this.input.suppressNavUntilNeutral();
     this.setupPanel.open(this.setup, this.returnTo === 'paused', this.returnTo === 'paused' && this.mode === 'infinite');
     this.ui.setSetupLine(describeSetup(this.setup), describeRun(this.returnTo === 'paused' ? this.run.roomNo : 1, this.setup));
     this.ui.setHud(false);
@@ -500,6 +502,7 @@ export class Game {
   pause() {
     if (this.state !== 'playing') return;
     this.state = 'paused';
+    this.input.suppressNavUntilNeutral();
     this.audio.stopMusic();
     this.ui.show('pause');
   }
@@ -514,12 +517,14 @@ export class Game {
   openVault() {
     this.returnTo = 'title';
     this.state = 'vault';
+    this.input.suppressNavUntilNeutral();
     this.ui.showVault(this.save);
   }
 
   back() {
     if (this.state !== 'vault' && this.state !== 'setup') return;
     const themeChanged = this.state === 'setup' && this.themeBefore !== this.setup.theme;
+    this.input.suppressNavUntilNeutral();
     if (this.returnTo === 'paused') {
       this.state = 'paused';
       this.ui.setHud(true);
@@ -738,7 +743,10 @@ export class Game {
     if (this.state === 'playing' || idle) this.updateGuards(dt, this.state === 'playing');
     if (this.state === 'failed') {
       this.failT += dt;
-      if (this.failT > 0.85 && this.failT - dt <= 0.85) this.ui.showFail(this.failReason);
+      if (this.failT > 0.85 && this.failT - dt <= 0.85) {
+        this.input.suppressNavUntilNeutral();
+        this.ui.showFail(this.failReason);
+      }
       const g = this.failGuard;
       if (g) {
         g.pose.ang = approachAngle(g.pose.ang, Math.atan2(this.player.z - g.pose.z, this.player.x - g.pose.x), 9 * dt);
@@ -751,7 +759,10 @@ export class Game {
     }
     if (this.state === 'clear') {
       this.clearT += dt;
-      if (this.clearT > 0.9 && this.clearT - dt <= 0.9) this.ui.showClear(this.result);
+      if (this.clearT > 0.9 && this.clearT - dt <= 0.9) {
+        this.input.suppressNavUntilNeutral();
+        this.ui.showClear(this.result);
+      }
       animateCharacter(this.playerRig, { mode: 'alert', t }, dt);
       this.playerRig.root.rotation.y += dt * 2.5;
     }

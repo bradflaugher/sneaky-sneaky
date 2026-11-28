@@ -264,3 +264,35 @@ test('GamepadPoller: fresh button press on pad #2 overrides a stuck button on pa
   assert.equal(f2.edges.has('knock'), true);
   assert.equal(f2.freshActive, true);
 });
+
+test('GamepadPoller: fresh stick movement on pad #2 overrides a drifting pad #1', () => {
+  const poller = new GamepadPoller();
+  const drifting0 = makePad({ axes: [0.35, 0, 0, 0] });
+
+  // Frame 1: pad 0 starts active with steady drift
+  poller.poll(0.016, [drifting0, makePad()]);
+
+  // Frame 2: pad 0 keeps drifting steadily, pad 1 pushes stick up -> switches to pad 1
+  const f2 = poller.poll(0.016, [drifting0, makePad({ axes: [0, -0.9, 0, 0] })]);
+  assert.equal(f2.freshActive, true);
+  assert.ok(f2.move.y > 0.8);
+});
+
+test('GamepadPoller: suppressNavUntilNeutral blocks held nav until released to neutral', () => {
+  const poller = new GamepadPoller({ navRepeatDelay: 0.2, navRepeatInterval: 0.1 });
+  const heldDown = makePad({ axes: [0, 0.9, 0, 0] });
+
+  // Held during gameplay, then an overlay opens
+  poller.poll(0.016, [heldDown]);
+  poller.suppressNavUntilNeutral();
+
+  // Staying held emits no nav pulses even past repeat delay
+  assert.equal(poller.poll(0.016, [heldDown]).nav, 0);
+  assert.equal(poller.poll(0.5, [heldDown]).nav, 0);
+
+  // Return to neutral clears suppression
+  assert.equal(poller.poll(0.016, [makePad()]).nav, 0);
+
+  // Next tilt emits nav pulse normally
+  assert.equal(poller.poll(0.016, [heldDown]).nav, 1);
+});
