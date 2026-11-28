@@ -34,7 +34,7 @@ export class GameAudio {
       for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
       this._timer = setInterval(() => this._schedule(), 60);
     }
-    if (this.ctx.state === 'suspended') this.ctx.resume();
+    if (this.ctx.state === 'suspended') Promise.resolve(this.ctx.resume()).catch(() => {});
   }
 
   setMuted(m) {

@@ -85,6 +85,7 @@ export class Game {
 
     this.audio = new GameAudio();
     this.audio.muted = !!this.save.settings.mute;
+    this._audioHintShown = false;
     this.input = new Input(canvas, {
       stick: document.getElementById('stick'),
       knob: document.getElementById('stick-knob'),
@@ -119,7 +120,7 @@ export class Game {
     document.addEventListener('webkitfullscreenchange', onFsChange);
     document.addEventListener('click', (e) => {
       if (e.target instanceof HTMLButtonElement) {
-        this.audio.unlock();
+        if (e.isTrusted) this.audio.unlock();
         this.audio.ui();
       }
     });
@@ -417,7 +418,7 @@ export class Game {
   startRun(mode = this.mode) {
     if (this.state !== 'title') return;
     this.mode = mode === 'infinite' ? 'infinite' : 'mission';
-    this.audio.unlock();
+    if (!this.input.gamepadActive) this.audio.unlock();
     this.audio.uiBig();
     this.run.roomNo = 1;
     this.run.streak = 0;
@@ -434,7 +435,7 @@ export class Game {
     this.modeBeforeCase = this.mode;
     this.mode = 'case';
     this.activeCase = entry;
-    this.audio.unlock();
+    if (!this.input.gamepadActive) this.audio.unlock();
     this.audio.uiBig();
     this.run.roomNo = 1;
     this.run.streak = 0;
@@ -468,6 +469,10 @@ export class Game {
     const eyebrow = this.activeCase ? `CASE FILE · ${this.activeCase.caseId}` : `${infinite ? 'ENDLESS RUN · ROOM' : 'ISSUE'} #${String(this.run.roomNo).padStart(2, '0')}`;
     this.ui.banner(`${eyebrow} · ${room.venue}`, `${loot.mission.verb}: ${loot.name}`, tipNow || loot.tagline, tipNow ? 3.4 : 1.8);
     this.ui.hintKeys();
+    if (this.input.gamepadActive && !this._audioHintShown && !this.audio.muted && (!this.audio.ctx || this.audio.ctx.state !== 'running')) {
+      this._audioHintShown = true;
+      this.ui.toast('Tap or press a key for sound', 2.8);
+    }
   }
 
   nextRoom() {
@@ -532,7 +537,7 @@ export class Game {
   }
 
   toggleMute() {
-    this.audio.unlock();
+    if (!this.input.gamepadActive) this.audio.unlock();
     const m = !this.audio.muted;
     this.audio.setMuted(m);
     this.save.settings.mute = m;
@@ -578,22 +583,25 @@ export class Game {
 
   toggleFullscreen() {
     if (!this.canFullscreen()) return;
+    const onReject = () => {
+      if (this.input.gamepadActive) this.ui.toast('Press F or tap Fullscreen', 2.4);
+    };
     try {
       if (this.isFullscreen()) {
         const exit = document.exitFullscreen || document.webkitExitFullscreen;
-        Promise.resolve(exit?.call(document)).catch(() => {});
+        Promise.resolve(exit?.call(document)).catch(onReject);
       } else {
         const el = document.documentElement;
         if (el.requestFullscreen) {
           Promise.resolve(el.requestFullscreen({ navigationUI: 'hide' }))
             .catch(() => el.requestFullscreen())
-            .catch(() => {});
+            .catch(onReject);
         } else if (el.webkitRequestFullscreen) {
-          Promise.resolve(el.webkitRequestFullscreen()).catch(() => {});
+          Promise.resolve(el.webkitRequestFullscreen()).catch(onReject);
         }
       }
     } catch {
-      // browser declined fullscreen
+      onReject();
     }
   }
 
@@ -656,8 +664,9 @@ export class Game {
 
     setSpriteCamera(this.camRig.cur.yaw, this.camRig.cur.pitch);
     if (input.take('mute')) this.toggleMute();
-    if (this.state !== 'playing' && this.state !== 'loading' && input.nav !== 0 && this.ui.activeScreen) {
-      if (this.ui.moveFocus(input.nav)) this.audio.ui();
+    if (this.state !== 'playing' && this.state !== 'loading' && this.ui.activeScreen) {
+      if (input.nav !== 0 && this.ui.moveFocus(input.nav)) this.audio.ui();
+      if (input.navX !== 0 && this.ui.adjustFocused(input.navX)) this.audio.ui();
     }
     switch (this.state) {
       case 'title':
@@ -675,8 +684,10 @@ export class Game {
         else if (input.take('cam')) this.toggleCam();
         break;
       case 'paused':
-        if (input.take('pause') || input.take('back')) this.resume();
-        else if (input.take('gpConfirm')) {
+        if (input.take('pause') || input.take('back')) {
+          input.take('crouch');
+          this.resume();
+        } else if (input.take('gpConfirm')) {
           input.take('confirm');
           input.take('action');
           this.ui.activateFocused();
@@ -702,8 +713,10 @@ export class Game {
         break;
       case 'setup':
       case 'vault':
-        if (input.take('pause') || input.take('back')) this.back();
-        else if (input.take('gpConfirm')) {
+        if (input.take('pause') || input.take('back')) {
+          input.take('crouch');
+          this.back();
+        } else if (input.take('gpConfirm')) {
           input.take('confirm');
           input.take('action');
           this.ui.activateFocused();

@@ -1391,6 +1391,12 @@ h1 i {
   letter-spacing: 0.16em;
   padding: 2px 0 8px;
 }
+.tuning summary:focus-visible,
+.tuning summary.gp-focus {
+  outline: 3px solid var(--cyan);
+  outline-offset: 2px;
+  background: var(--yellow);
+}
 .slider {
   display: block;
   margin: 8px 0 14px;
@@ -1412,6 +1418,11 @@ h1 i {
   margin: 2px 0 0;
   accent-color: var(--red);
   touch-action: none;
+}
+.slider input[type='range']:focus-visible,
+.slider input[type='range'].gp-focus {
+  outline: 3px solid var(--cyan);
+  outline-offset: 2px;
 }
 #loading {
   position: fixed;

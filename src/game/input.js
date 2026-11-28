@@ -50,6 +50,7 @@ export class Input {
     window.addEventListener(
       'pointerdown',
       (e) => {
+        this._gesture();
         if (e.pointerType === 'touch') {
           this.isTouch = true;
           this.gamepadActive = false;
@@ -211,7 +212,6 @@ export class Input {
     const gp = this.gamepad.poll(dt);
     this.nav = gp.nav;
     this.navX = gp.navX;
-    if (gp.anyPressed) this._gesture();
     if (gp.active) {
       this.gamepadActive = true;
       if (this.isTouch) {

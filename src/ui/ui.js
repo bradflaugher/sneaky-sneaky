@@ -66,12 +66,12 @@ export class UI {
     }
   }
 
-  _screenButtons(name = this.activeScreen) {
+  _screenControls(name = this.activeScreen) {
     if (!name) return [];
     const root = $(`screen-${name}`);
     if (!root || root.classList.contains('hidden')) return [];
-    return [...root.querySelectorAll('button:not([disabled])')].filter(
-      (btn) => !btn.classList.contains('hidden') && btn.offsetParent !== null,
+    return [...root.querySelectorAll('button:not([disabled]), summary, input[type="range"]:not([disabled])')].filter(
+      (el) => !el.classList.contains('hidden') && el.offsetParent !== null,
     );
   }
 
@@ -86,30 +86,61 @@ export class UI {
   }
 
   focusDefault() {
-    const btns = this._screenButtons();
-    if (!btns.length) return false;
-    const primary = btns.find((b) => b.classList.contains('primary'));
-    return this.focusButton(primary || btns[0]);
+    const controls = this._screenControls();
+    if (!controls.length) return false;
+    const preferred = controls.find((el) => el.classList.contains('preferred'));
+    const primary = controls.find((el) => el.classList.contains('primary'));
+    return this.focusButton(preferred || primary || controls[0]);
   }
 
   moveFocus(dir) {
-    const btns = this._screenButtons();
-    if (!btns.length) return false;
-    const idx = btns.indexOf(this._gpFocus);
+    const controls = this._screenControls();
+    if (!controls.length) return false;
+    const idx = controls.indexOf(this._gpFocus);
     let next;
-    if (idx === -1) next = dir > 0 ? 0 : btns.length - 1;
-    else next = (idx + dir + btns.length) % btns.length;
-    return this.focusButton(btns[next]);
+    if (idx === -1) next = dir > 0 ? 0 : controls.length - 1;
+    else next = (idx + dir + controls.length) % controls.length;
+    return this.focusButton(controls[next]);
+  }
+
+  adjustFocused(dir) {
+    if (!dir || !(this._gpFocus instanceof HTMLInputElement) || this._gpFocus.type !== 'range') return false;
+    const el = this._gpFocus;
+    const step = parseFloat(el.step) || 0.05;
+    const min = el.min !== '' ? parseFloat(el.min) : -Infinity;
+    const max = el.max !== '' ? parseFloat(el.max) : Infinity;
+    const cur = parseFloat(el.value) || 0;
+    const next = Math.min(max, Math.max(min, Math.round((cur + dir * step) * 1000) / 1000));
+    if (next === cur) return false;
+    el.value = String(next);
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+    el.dispatchEvent(new Event('change', { bubbles: true }));
+    return true;
   }
 
   activateFocused() {
-    const btns = this._screenButtons();
-    if (!btns.length) return false;
-    if (!this._gpFocus || !btns.includes(this._gpFocus)) {
+    const controls = this._screenControls();
+    if (!controls.length) return false;
+    if (!this._gpFocus || !controls.includes(this._gpFocus)) {
       this.focusDefault();
+      return true;
     }
-    if (!this._gpFocus) return false;
-    this._gpFocus.click();
+    const target = this._gpFocus;
+    if (target instanceof HTMLInputElement && target.type === 'range') return true;
+    const prevScreen = this.activeScreen;
+    const prevId = target.id;
+    const prevIdx = controls.indexOf(target);
+    target.click();
+    // Preserve focus if the click handler synchronously rebuilt the screen's controls.
+    if (this.activeScreen === prevScreen && this.gamepadActive && !target.isConnected) {
+      const nextControls = this._screenControls();
+      if (nextControls.length) {
+        const replacement =
+          (prevId && nextControls.find((el) => el.id === prevId)) ||
+          nextControls[Math.min(prevIdx, nextControls.length - 1)];
+        this.focusButton(replacement);
+      }
+    }
     return true;
   }
 
