@@ -363,3 +363,21 @@ test('GamepadPoller: reset suppresses held navigation until returned to neutral'
   assert.equal(poller.poll(0.016, [makePad()]).nav, 0);
   assert.equal(poller.poll(0.016, [heldDown]).nav, 1);
 });
+
+test('GamepadPoller: captureBaseline suppresses held nav even if a button reclaims control', () => {
+  const poller = new GamepadPoller({ navRepeatDelay: 0.2, navRepeatInterval: 0.1 });
+  const heldDown = makePad({ axes: [0, 0.9, 0, 0] });
+
+  poller.poll(0.016, [heldDown]);
+  // Touch/keyboard takes over while stick is still held down
+  poller.captureBaseline();
+
+  // User presses A while stick is still held down -> reclaims gamepad mode, but nav stays suppressed
+  const s1 = poller.poll(0.5, [makePad({ axes: [0, 0.9, 0, 0], pressed: [GP_BUTTON.A] })]);
+  assert.equal(s1.freshActive, true);
+  assert.equal(s1.nav, 0);
+
+  // Returning stick to neutral re-arms nav
+  assert.equal(poller.poll(0.016, [makePad()]).nav, 0);
+  assert.equal(poller.poll(0.016, [heldDown]).nav, 1);
+});

@@ -246,11 +246,12 @@ export class GamepadPoller {
     this._suppressNavX = false;
   }
 
-  /** Lock current stick vectors as baseline so steady drift won't reclaim control. */
+  /** Lock current stick vectors as baseline and suppress held nav until neutral. */
   captureBaseline() {
     for (const [idx, axes] of this._lastAxesByPad.entries()) {
       this._baselineAxesByPad.set(idx, [...axes]);
     }
+    this.suppressNavUntilNeutral();
   }
 
   /** Suppress menu navigation pulses until the stick/D-Pad returns to neutral. */
