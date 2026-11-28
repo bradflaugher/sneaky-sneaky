@@ -74,19 +74,29 @@ export function hasPadActivity(gp, deadzone = DEADZONE) {
 
 /**
  * Pick the active connected gamepad, switching to whichever connected pad
- * produces input (preferring fresh button or stick activity over stale/drifting
- * pads, button presses over axis-only pads, and standard mapping over
- * non-standard).
+ * produces input (preferring fresh button presses over fresh stick movement,
+ * fresh input over stale/drifting pads, button presses over axis-only pads,
+ * and standard mapping over non-standard).
  */
-export function pickActiveGamepad(gamepads, activeIndex = -1, deadzone = DEADZONE, freshIndices = null) {
+export function pickActiveGamepad(
+  gamepads,
+  activeIndex = -1,
+  deadzone = DEADZONE,
+  freshButtonIndices = null,
+  freshAxisIndices = null,
+) {
   if (!gamepads) return { pad: null, index: -1 };
   const current = activeIndex >= 0 && activeIndex < gamepads.length ? gamepads[activeIndex] : null;
   const currentConnected = current && current.connected !== false ? current : null;
 
-  let freshStd = null;
-  let freshStdIdx = -1;
-  let freshAny = null;
-  let freshAnyIdx = -1;
+  let freshBtnStd = null;
+  let freshBtnStdIdx = -1;
+  let freshBtnAny = null;
+  let freshBtnAnyIdx = -1;
+  let freshAxisStd = null;
+  let freshAxisStdIdx = -1;
+  let freshAxisAny = null;
+  let freshAxisAnyIdx = -1;
   let buttonStd = null;
   let buttonStdIdx = -1;
   let buttonAny = null;
@@ -112,14 +122,24 @@ export function pickActiveGamepad(gamepads, activeIndex = -1, deadzone = DEADZON
       firstAny = gp;
       firstAnyIdx = i;
     }
-    if (freshIndices && freshIndices.has(i)) {
-      if (isStd && !freshStd) {
-        freshStd = gp;
-        freshStdIdx = i;
+    if (freshButtonIndices && freshButtonIndices.has(i)) {
+      if (isStd && !freshBtnStd) {
+        freshBtnStd = gp;
+        freshBtnStdIdx = i;
       }
-      if (!freshAny) {
-        freshAny = gp;
-        freshAnyIdx = i;
+      if (!freshBtnAny) {
+        freshBtnAny = gp;
+        freshBtnAnyIdx = i;
+      }
+    }
+    if (freshAxisIndices && freshAxisIndices.has(i)) {
+      if (isStd && !freshAxisStd) {
+        freshAxisStd = gp;
+        freshAxisStdIdx = i;
+      }
+      if (!freshAxisAny) {
+        freshAxisAny = gp;
+        freshAxisAnyIdx = i;
       }
     }
     if (hasButtonActivity(gp)) {
@@ -144,25 +164,31 @@ export function pickActiveGamepad(gamepads, activeIndex = -1, deadzone = DEADZON
     }
   }
 
-  // Highest priority: fresh button press or fresh stick movement (beats stuck/drifting current pad).
-  if (currentConnected && freshIndices && freshIndices.has(activeIndex)) {
+  // 1. Fresh button presses (highest priority — never dropped for stick movement).
+  if (currentConnected && freshButtonIndices && freshButtonIndices.has(activeIndex)) {
     return { pad: currentConnected, index: activeIndex };
   }
-  if (freshStd) return { pad: freshStd, index: freshStdIdx };
-  if (freshAny) return { pad: freshAny, index: freshAnyIdx };
-  // Next: held button activity (beats a drifting current pad).
+  if (freshBtnStd) return { pad: freshBtnStd, index: freshBtnStdIdx };
+  if (freshBtnAny) return { pad: freshBtnAny, index: freshBtnAnyIdx };
+  // 2. Fresh stick movement (beats a stale/drifting current pad).
+  if (currentConnected && freshAxisIndices && freshAxisIndices.has(activeIndex)) {
+    return { pad: currentConnected, index: activeIndex };
+  }
+  if (freshAxisStd) return { pad: freshAxisStd, index: freshAxisStdIdx };
+  if (freshAxisAny) return { pad: freshAxisAny, index: freshAxisAnyIdx };
+  // 3. Held button activity (beats a drifting current pad).
   if (currentConnected && hasButtonActivity(currentConnected)) {
     return { pad: currentConnected, index: activeIndex };
   }
   if (buttonStd) return { pad: buttonStd, index: buttonStdIdx };
   if (buttonAny) return { pad: buttonAny, index: buttonAnyIdx };
-  // Otherwise keep the current active pad if it has axis activity.
+  // 4. Held axis activity.
   if (currentConnected && hasPadActivity(currentConnected, deadzone)) {
     return { pad: currentConnected, index: activeIndex };
   }
   if (activeStd) return { pad: activeStd, index: activeStdIdx };
   if (activeAny) return { pad: activeAny, index: activeAnyIdx };
-  // If all pads are idle, stay on the last active connected pad.
+  // 5. All pads idle: stay on last active connected pad or pick first connected.
   if (currentConnected) return { pad: currentConnected, index: activeIndex };
   if (firstStd) return { pad: firstStd, index: firstStdIdx };
   if (firstAny) return { pad: firstAny, index: firstAnyIdx };
@@ -194,8 +220,9 @@ export class GamepadPoller {
     this._getGamepads = getGamepads;
     this._activeIndex = -1;
     this._prevButtonsByPad = new Map();
-    this._baselineAxesByPad = new Map();
-    this._lastAxesByPad = new Map();
+    this._baselineMagByPad = new Map();
+    this._lastMagByPad = new Map();
+    this._needsBaseline = false;
     this._navDir = 0;
     this._navTimer = 0;
     this._navXDir = 0;
@@ -204,10 +231,10 @@ export class GamepadPoller {
     this._suppressNavX = false;
   }
 
-  /** Lock current stick positions as baseline so steady drift won't reclaim control. */
+  /** Lock current stick magnitudes as baseline so steady drift won't reclaim control. */
   captureBaseline() {
-    for (const [idx, axes] of this._lastAxesByPad.entries()) {
-      this._baselineAxesByPad.set(idx, [...axes]);
+    for (const [idx, mags] of this._lastMagByPad.entries()) {
+      this._baselineMagByPad.set(idx, [...mags]);
     }
   }
 
@@ -221,17 +248,26 @@ export class GamepadPoller {
     this._navXTimer = 0;
   }
 
-  reset() {
+  _clearState(needsBaseline) {
     this._activeIndex = -1;
     this._prevButtonsByPad.clear();
-    this._baselineAxesByPad.clear();
-    this._lastAxesByPad.clear();
+    this._baselineMagByPad.clear();
+    this._lastMagByPad.clear();
+    this._needsBaseline = needsBaseline;
     this._navDir = 0;
     this._navTimer = 0;
     this._navXDir = 0;
     this._navXTimer = 0;
     this._suppressNav = false;
     this._suppressNavX = false;
+  }
+
+  /**
+   * Reset poller state (e.g. on window blur) and baseline currently held
+   * buttons/sticks on the next poll so returning focus emits no phantom edges.
+   */
+  reset() {
+    this._clearState(true);
   }
 
   _stepNav(intent, dt, dirKey, timerKey, suppressKey) {
@@ -268,8 +304,10 @@ export class GamepadPoller {
   poll(dt = 0, gamepads = this._getGamepads()) {
     const pads = gamepads || [];
     const connectedIndices = new Set();
-    const freshIndices = new Set();
+    const freshButtonIndices = new Set();
+    const freshAxisIndices = new Set();
     const padSnapshots = new Map();
+    const baselining = this._needsBaseline;
 
     for (let i = 0; i < pads.length; i++) {
       const p = pads[i];
@@ -286,7 +324,7 @@ export class GamepadPoller {
         const pressed = isButtonPressed(buttons[j]);
         nextPrev[j] = pressed;
         if (pressed) anyHeld = true;
-        if (pressed && !prev[j]) {
+        if (!baselining && pressed && !prev[j]) {
           anyPressed = true;
           rising.add(j);
         }
@@ -297,42 +335,49 @@ export class GamepadPoller {
       const rawLy = axes[1] || 0;
       const left = applyRadialDeadzone(rawLx, rawLy, this.deadzone);
       const right = applyRadialDeadzone(axes[2] || 0, axes[3] || 0, this.deadzone);
-      const curAxes = [left.x, left.y, right.x, right.y];
-      this._lastAxesByPad.set(i, curAxes);
+      this._lastMagByPad.set(i, [left.mag, right.mag]);
 
-      const base = [...(this._baselineAxesByPad.get(i) || [0, 0, 0, 0])];
-      if (left.mag === 0) {
-        base[0] = 0;
-        base[1] = 0;
-      }
-      if (right.mag === 0) {
-        base[2] = 0;
-        base[3] = 0;
-      }
-      const stickMoved =
-        (left.mag > 0 && Math.hypot(left.x - base[0], left.y - base[1]) > STICK_DELTA_THRESHOLD) ||
-        (right.mag > 0 && Math.hypot(right.x - base[2], right.y - base[3]) > STICK_DELTA_THRESHOLD);
-      const freshActive = anyPressed || stickMoved;
-      if (freshActive) {
-        freshIndices.add(i);
-        this._baselineAxesByPad.set(i, curAxes);
+      let stickMoved = false;
+      if (baselining) {
+        this._baselineMagByPad.set(i, [left.mag, right.mag]);
       } else {
-        this._baselineAxesByPad.set(i, base);
+        const [baseL, baseR] = this._baselineMagByPad.get(i) || [0, 0];
+        // Lower baseline as stick returns toward neutral; only outward motion triggers freshActive.
+        const effL = Math.min(baseL, left.mag);
+        const effR = Math.min(baseR, right.mag);
+        stickMoved = left.mag > effL + STICK_DELTA_THRESHOLD || right.mag > effR + STICK_DELTA_THRESHOLD;
+        if (anyPressed || stickMoved) {
+          this._baselineMagByPad.set(i, [left.mag, right.mag]);
+        } else {
+          this._baselineMagByPad.set(i, [effL, effR]);
+        }
       }
+
+      if (anyPressed) freshButtonIndices.add(i);
+      if (stickMoved) freshAxisIndices.add(i);
+      const freshActive = !baselining && (anyPressed || stickMoved);
 
       padSnapshots.set(i, { anyHeld, anyPressed, rising, rawLx, rawLy, left, right, freshActive });
     }
+    if (baselining && connectedIndices.size > 0) this._needsBaseline = false;
+
     for (const idx of this._prevButtonsByPad.keys()) {
       if (!connectedIndices.has(idx)) {
         this._prevButtonsByPad.delete(idx);
-        this._baselineAxesByPad.delete(idx);
-        this._lastAxesByPad.delete(idx);
+        this._baselineMagByPad.delete(idx);
+        this._lastMagByPad.delete(idx);
       }
     }
 
-    const { pad: gp, index } = pickActiveGamepad(pads, this._activeIndex, this.deadzone, freshIndices);
+    const { pad: gp, index } = pickActiveGamepad(
+      pads,
+      this._activeIndex,
+      this.deadzone,
+      freshButtonIndices,
+      freshAxisIndices,
+    );
     if (!gp) {
-      this.reset();
+      this._clearState(false);
       return {
         connected: false,
         active: false,

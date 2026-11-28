@@ -163,10 +163,15 @@ test('GamepadPoller: menu navigation pulses immediately and repeats when held', 
   const s5 = poller.poll(0.016, [makePad({ axes: [0, -0.8, 0, 0] })]);
   assert.equal(s5.nav, -1);
 
-  // Reset clears previous button state so a held button triggers fresh after reconnect
+  // Reset baselines currently held buttons (e.g. after window blur) without firing phantom edges
   poller.reset();
   const s6 = poller.poll(0.016, [makePad({ pressed: [GP_BUTTON.A] })]);
-  assert.equal(s6.edges.has('action'), true);
+  assert.equal(s6.edges.size, 0);
+  assert.equal(s6.freshActive, false);
+  // Releasing and pressing A again fires normally
+  poller.poll(0.016, [makePad()]);
+  const s7 = poller.poll(0.016, [makePad({ pressed: [GP_BUTTON.A] })]);
+  assert.equal(s7.edges.has('action'), true);
 });
 
 test('GamepadPoller: switches to whichever connected controller has user activity', () => {
@@ -295,4 +300,32 @@ test('GamepadPoller: suppressNavUntilNeutral blocks held nav until released to n
 
   // Next tilt emits nav pulse normally
   assert.equal(poller.poll(0.016, [heldDown]).nav, 1);
+});
+
+test('GamepadPoller: fresh button press on pad #2 beats fresh stick movement on pad #1', () => {
+  const poller = new GamepadPoller();
+  poller.poll(0.016, [makePad(), makePad()]);
+
+  // Same frame: pad 0 moves stick, pad 1 presses A -> pad 1 wins so button press is not dropped
+  const s = poller.poll(0.016, [
+    makePad({ axes: [0.9, 0, 0, 0] }),
+    makePad({ pressed: [GP_BUTTON.A] }),
+  ]);
+  assert.equal(s.edges.has('action'), true);
+  assert.equal(s.freshActive, true);
+});
+
+test('GamepadPoller: releasing a deflected stick toward neutral does not trigger freshActive', () => {
+  const poller = new GamepadPoller();
+  // Stick starts deflected, then touch/keyboard takes over
+  poller.poll(0.016, [makePad({ axes: [0.9, 0, 0, 0] })]);
+  poller.captureBaseline();
+
+  // Releasing back toward center does NOT trigger freshActive
+  assert.equal(poller.poll(0.016, [makePad({ axes: [0.55, 0, 0, 0] })]).freshActive, false);
+  assert.equal(poller.poll(0.016, [makePad({ axes: [0.25, 0, 0, 0] })]).freshActive, false);
+  assert.equal(poller.poll(0.016, [makePad({ axes: [0, 0, 0, 0] })]).freshActive, false);
+
+  // Pushing outward again from neutral DOES trigger freshActive
+  assert.equal(poller.poll(0.016, [makePad({ axes: [0.5, 0, 0, 0] })]).freshActive, true);
 });
