@@ -1,8 +1,10 @@
-// Keyboard, mouse and touch, normalised into one small state object.
+// Keyboard, mouse, touch and gamepad, normalised into one small state object.
 //
 // Touch: left side of the screen is a floating analog thumbstick, the rest is
 // drag-to-orbit (pinch to zoom). Buttons are real DOM elements so they get
 // their own pointers and never fight the stick.
+
+import { GamepadPoller, ORBIT_YAW_SPEED, ORBIT_PITCH_SPEED } from './gamepad.js';
 
 const KEYMAP = {
   KeyE: 'action',
@@ -28,6 +30,10 @@ export class Input {
     this.orbit = { dx: 0, dy: 0, zoom: 0 };
     this.shift = false;
     this.isTouch = false;
+    this.gamepadActive = false;
+    this.nav = 0;
+    this.navX = 0;
+    this.gamepad = new GamepadPoller();
     this.enabled = true;
     this.stick = null; // { id, ox, oy, x, y }
     this.drags = new Map(); // pointerId -> { x, y }
@@ -41,11 +47,24 @@ export class Input {
   }
 
   _bind() {
+    window.addEventListener(
+      'pointerdown',
+      (e) => {
+        if (e.pointerType === 'touch') {
+          this.isTouch = true;
+          this.gamepadActive = false;
+        } else {
+          this.gamepadActive = false;
+        }
+      },
+      { passive: true },
+    );
     window.addEventListener('keydown', (e) => {
       if (e.target instanceof HTMLInputElement) {
         if (e.code === 'Escape' || e.code === 'Enter') e.target.blur();
         return;
       }
+      this.gamepadActive = false;
       this._gesture();
       if (e.repeat) {
         if (KEYMAP[e.code] || e.code.startsWith('Arrow')) e.preventDefault();
@@ -71,6 +90,7 @@ export class Input {
       this.shift = false;
       this._endStick();
       this.drags.clear();
+      this.gamepad.reset();
     });
 
     const c = this.canvas;
@@ -188,6 +208,19 @@ export class Input {
 
   /** Call once per frame before reading. */
   poll(dt) {
+    const gp = this.gamepad.poll(dt);
+    this.nav = gp.nav;
+    this.navX = gp.navX;
+    if (gp.anyPressed) this._gesture();
+    if (gp.active) {
+      this.gamepadActive = true;
+      if (this.isTouch) {
+        this.isTouch = false;
+        this._endStick();
+      }
+    }
+    for (const a of gp.edges) this.edges.add(a);
+
     const k = this.keys;
     let x = 0;
     let y = 0;
@@ -207,11 +240,16 @@ export class Input {
         x = (this.stick.x / sm) * out;
         y = (-this.stick.y / sm) * out;
       }
+    } else if (gp.move.x !== 0 || gp.move.y !== 0) {
+      x = gp.move.x;
+      y = gp.move.y;
     }
     this.move.x = x;
     this.move.y = y;
     if (k.has('KeyJ')) this.orbit.dx += 2.2 * dt;
     if (k.has('KeyL')) this.orbit.dx -= 2.2 * dt;
+    if (gp.look.x !== 0) this.orbit.dx += gp.look.x * ORBIT_YAW_SPEED * dt;
+    if (gp.look.y !== 0) this.orbit.dy += gp.look.y * ORBIT_PITCH_SPEED * dt;
   }
 
   /** True once per press. */
@@ -224,5 +262,7 @@ export class Input {
   endFrame() {
     this.edges.clear();
     this.orbit.dx = this.orbit.dy = this.orbit.zoom = 0;
+    this.nav = 0;
+    this.navX = 0;
   }
 }

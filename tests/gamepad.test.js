@@ -1,0 +1,170 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  DEADZONE,
+  GP_BUTTON,
+  GamepadPoller,
+  applyRadialDeadzone,
+  isButtonPressed,
+  pickGamepad,
+} from '../src/game/gamepad.js';
+
+function makePad({ axes = [0, 0, 0, 0], pressed = [], connected = true, mapping = 'standard' } = {}) {
+  const buttons = Array.from({ length: 16 }, (_, i) => ({
+    pressed: pressed.includes(i),
+    value: pressed.includes(i) ? 1 : 0,
+  }));
+  return { connected, mapping, axes, buttons };
+}
+
+test('applyRadialDeadzone: suppresses noise inside deadzone and rescales smoothly to 1', () => {
+  const zero = applyRadialDeadzone(0.1, -0.1, 0.2);
+  assert.deepEqual(zero, { x: 0, y: 0, mag: 0 });
+
+  const edge = applyRadialDeadzone(0.2, 0, 0.2);
+  assert.equal(edge.mag, 0);
+
+  const half = applyRadialDeadzone(0.6, 0, 0.2);
+  assert.ok(Math.abs(half.x - 0.5) < 1e-6);
+  assert.equal(half.y, 0);
+  assert.ok(Math.abs(half.mag - 0.5) < 1e-6);
+
+  const fullDiag = applyRadialDeadzone(1, 1, 0.2);
+  assert.ok(Math.abs(Math.hypot(fullDiag.x, fullDiag.y) - 1) < 1e-6);
+  assert.equal(fullDiag.mag, 1);
+
+  assert.equal(DEADZONE, 0.2);
+});
+
+test('isButtonPressed: handles GamepadButton objects, analog triggers, numbers and nullish', () => {
+  assert.equal(isButtonPressed(null), false);
+  assert.equal(isButtonPressed(undefined), false);
+  assert.equal(isButtonPressed({ pressed: false, value: 0 }), false);
+  assert.equal(isButtonPressed({ pressed: true, value: 1 }), true);
+  assert.equal(isButtonPressed({ pressed: false, value: 0.75 }), true);
+  assert.equal(isButtonPressed(0.2), false);
+  assert.equal(isButtonPressed(0.9), true);
+});
+
+test('pickGamepad: prefers standard mapping and ignores null or disconnected pads', () => {
+  assert.equal(pickGamepad(null), null);
+  assert.equal(pickGamepad([null, { connected: false, mapping: 'standard' }]), null);
+  const custom = makePad({ mapping: '' });
+  const std = makePad({ mapping: 'standard' });
+  assert.equal(pickGamepad([null, custom, std]), std);
+  assert.equal(pickGamepad([null, custom]), custom);
+});
+
+test('GamepadPoller: disconnected returns neutral snapshot', () => {
+  const poller = new GamepadPoller({ getGamepads: () => [] });
+  const s = poller.poll(0.016);
+  assert.equal(s.connected, false);
+  assert.equal(s.active, false);
+  assert.equal(s.anyPressed, false);
+  assert.deepEqual(s.move, { x: 0, y: 0 });
+  assert.deepEqual(s.look, { x: 0, y: 0 });
+  assert.equal(s.edges.size, 0);
+  assert.equal(s.nav, 0);
+});
+
+test('GamepadPoller: left stick provides 360-degree analog movement with Y inverted', () => {
+  const poller = new GamepadPoller();
+  // Stick pushed straight up -> axes[1] = -1 -> move.y = +1
+  const up = poller.poll(0.016, [makePad({ axes: [0, -1, 0, 0] })]);
+  assert.equal(up.connected, true);
+  assert.equal(up.active, true);
+  assert.ok(Math.abs(up.move.x) < 1e-6);
+  assert.ok(Math.abs(up.move.y - 1) < 1e-6);
+
+  // Light tilt right/down for tiptoe
+  const tilt = poller.poll(0.016, [makePad({ axes: [0.4, 0.3, 0, 0] })]);
+  const expectedMag = (0.5 - DEADZONE) / (1 - DEADZONE);
+  assert.ok(Math.abs(Math.hypot(tilt.move.x, tilt.move.y) - expectedMag) < 1e-6);
+  assert.ok(tilt.move.x > 0 && tilt.move.y < 0);
+});
+
+test('GamepadPoller: D-Pad provides crisp normalized movement', () => {
+  const poller = new GamepadPoller();
+  const upRight = poller.poll(0.016, [makePad({ pressed: [GP_BUTTON.DPAD_UP, GP_BUTTON.DPAD_RIGHT] })]);
+  assert.ok(Math.abs(upRight.move.x - Math.SQRT1_2) < 1e-6);
+  assert.ok(Math.abs(upRight.move.y - Math.SQRT1_2) < 1e-6);
+
+  const left = poller.poll(0.016, [makePad({ pressed: [GP_BUTTON.DPAD_LEFT] })]);
+  assert.equal(left.move.x, -1);
+  assert.equal(left.move.y, 0);
+});
+
+test('GamepadPoller: right stick drives camera orbit after deadzone', () => {
+  const poller = new GamepadPoller();
+  const inside = poller.poll(0.016, [makePad({ axes: [0, 0, 0.1, -0.1] })]);
+  assert.deepEqual(inside.look, { x: 0, y: 0 });
+  assert.equal(inside.active, false);
+
+  const right = poller.poll(0.016, [makePad({ axes: [0, 0, 1, -0.6] })]);
+  assert.equal(right.active, true);
+  assert.ok(right.look.x > 0);
+  assert.ok(right.look.y < 0);
+  assert.ok(Math.abs(Math.hypot(right.look.x, right.look.y) - 1) < 1e-6);
+});
+
+test('GamepadPoller: gameplay button mappings fire on rising edge only', () => {
+  const poller = new GamepadPoller();
+
+  // A -> action, confirm, gpConfirm
+  const f1 = poller.poll(0.016, [makePad({ pressed: [GP_BUTTON.A] })]);
+  assert.equal(f1.anyPressed, true);
+  assert.equal(f1.edges.has('action'), true);
+  assert.equal(f1.edges.has('confirm'), true);
+  assert.equal(f1.edges.has('gpConfirm'), true);
+
+  // Holding A does not re-fire
+  const f2 = poller.poll(0.016, [makePad({ pressed: [GP_BUTTON.A] })]);
+  assert.equal(f2.anyPressed, false);
+  assert.equal(f2.active, true);
+  assert.equal(f2.edges.size, 0);
+
+  // Release then press B, X, Y, Start
+  poller.poll(0.016, [makePad()]);
+  const f3 = poller.poll(0.016, [makePad({ pressed: [GP_BUTTON.B, GP_BUTTON.X, GP_BUTTON.Y, GP_BUTTON.START] })]);
+  assert.equal(f3.edges.has('crouch'), true);
+  assert.equal(f3.edges.has('back'), true);
+  assert.equal(f3.edges.has('knock'), true);
+  assert.equal(f3.edges.has('cam'), true);
+  assert.equal(f3.edges.has('pause'), true);
+
+  // LB -> crouch, RB -> cam
+  poller.poll(0.016, [makePad()]);
+  const f4 = poller.poll(0.016, [makePad({ pressed: [GP_BUTTON.LB, GP_BUTTON.RB] })]);
+  assert.equal(f4.edges.has('crouch'), true);
+  assert.equal(f4.edges.has('back'), false);
+  assert.equal(f4.edges.has('cam'), true);
+});
+
+test('GamepadPoller: menu navigation pulses immediately and repeats when held', () => {
+  const poller = new GamepadPoller({ navRepeatDelay: 0.4, navRepeatInterval: 0.15 });
+
+  // Initial press Down via D-Pad
+  const s1 = poller.poll(0.016, [makePad({ pressed: [GP_BUTTON.DPAD_DOWN] })]);
+  assert.equal(s1.nav, 1);
+
+  // Still held before delay elapses
+  const s2 = poller.poll(0.2, [makePad({ pressed: [GP_BUTTON.DPAD_DOWN] })]);
+  assert.equal(s2.nav, 0);
+
+  // Crosses initial repeat delay
+  const s3 = poller.poll(0.25, [makePad({ pressed: [GP_BUTTON.DPAD_DOWN] })]);
+  assert.equal(s3.nav, 1);
+
+  // Crosses repeat interval
+  const s4 = poller.poll(0.16, [makePad({ pressed: [GP_BUTTON.DPAD_DOWN] })]);
+  assert.equal(s4.nav, 1);
+
+  // Flip directly to Up via Left Stick -> immediate -1 pulse
+  const s5 = poller.poll(0.016, [makePad({ axes: [0, -0.8, 0, 0] })]);
+  assert.equal(s5.nav, -1);
+
+  // Reset clears previous button state so a held button triggers fresh after reconnect
+  poller.reset();
+  const s6 = poller.poll(0.016, [makePad({ pressed: [GP_BUTTON.A] })]);
+  assert.equal(s6.edges.has('action'), true);
+});

@@ -14,6 +14,9 @@ export class UI {
   constructor(on) {
     this.on = on;
     this.touch = false;
+    this.gamepadActive = false;
+    this.activeScreen = null;
+    this._gpFocus = null;
     this._toastT = 0;
     this._bannerT = 0;
     const click = (id, name) => $(id).addEventListener('click', () => on[name]?.());
@@ -49,9 +52,73 @@ export class UI {
     document.body.classList.toggle('touch', on);
   }
 
+  setGamepadActive(on) {
+    if (this.gamepadActive === on) return;
+    this.gamepadActive = on;
+    if (!on) this.clearGamepadFocus();
+    else if (this.activeScreen && !this._gpFocus) this.focusDefault();
+  }
+
+  clearGamepadFocus() {
+    if (this._gpFocus) {
+      this._gpFocus.classList.remove('gp-focus');
+      this._gpFocus = null;
+    }
+  }
+
+  _screenButtons(name = this.activeScreen) {
+    if (!name) return [];
+    const root = $(`screen-${name}`);
+    if (!root || root.classList.contains('hidden')) return [];
+    return [...root.querySelectorAll('button:not([disabled])')].filter(
+      (btn) => !btn.classList.contains('hidden') && btn.offsetParent !== null,
+    );
+  }
+
+  focusButton(btn) {
+    this.clearGamepadFocus();
+    if (!btn) return false;
+    this._gpFocus = btn;
+    btn.classList.add('gp-focus');
+    btn.focus({ preventScroll: true });
+    btn.scrollIntoView?.({ block: 'nearest' });
+    return true;
+  }
+
+  focusDefault() {
+    const btns = this._screenButtons();
+    if (!btns.length) return false;
+    const primary = btns.find((b) => b.classList.contains('primary'));
+    return this.focusButton(primary || btns[0]);
+  }
+
+  moveFocus(dir) {
+    const btns = this._screenButtons();
+    if (!btns.length) return false;
+    const idx = btns.indexOf(this._gpFocus);
+    let next;
+    if (idx === -1) next = dir > 0 ? 0 : btns.length - 1;
+    else next = (idx + dir + btns.length) % btns.length;
+    return this.focusButton(btns[next]);
+  }
+
+  activateFocused() {
+    const btns = this._screenButtons();
+    if (!btns.length) return false;
+    if (!this._gpFocus || !btns.includes(this._gpFocus)) {
+      this.focusDefault();
+    }
+    if (!this._gpFocus) return false;
+    this._gpFocus.click();
+    return true;
+  }
+
   show(name) {
     if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+    this.clearGamepadFocus();
     for (const s of SCREENS) $(`screen-${s}`).classList.toggle('hidden', s !== name);
+    this.activeScreen = name || null;
+    if (name && this.gamepadActive) this.focusDefault();
   }
 
   setHud(visible) {
@@ -155,7 +222,7 @@ export class UI {
 
   /** Context action: null or { label, key, choke }. */
   setAction(a) {
-    const sig = a ? a.label : '';
+    const sig = `${a ? a.label : ''}:${this.gamepadActive ? 'g' : 'k'}`;
     if (sig === this._lastAction) return;
     this._lastAction = sig;
     const btn = $('btn-action');
@@ -165,7 +232,7 @@ export class UI {
     $('btn-action-label').textContent = a ? a.label : 'ACTION';
     const p = $('prompt');
     p.classList.toggle('on', !!a);
-    if (a) p.innerHTML = `<b>E</b>${a.text}`;
+    if (a) p.innerHTML = `<b>${this.gamepadActive ? 'A' : 'E'}</b>${a.text}`;
   }
 
   setCrouch(on) {

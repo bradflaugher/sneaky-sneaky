@@ -153,18 +153,19 @@ npm install
 npm run dev        # http://localhost:5173
 ```
 
-| Action | Desktop | Mobile |
-| --- | --- | --- |
-| Move (camera-relative) | `WASD` / arrows | Left-half floating thumbstick (soft tilt = tiptoe, full = jog) |
-| Crouch | `C` toggle, `Shift` hold | **CROUCH** |
-| Context action (choke / vent / grab / switch) | `E` / `Space` | **ACTION** (label changes to `CHOKE`, `VENT`, `GRAB`, `SWITCH`) |
-| Knock distraction | `Q` / `F` | **KNOCK** |
-| Orbit camera | Mouse drag, `J` / `L` | Drag the right side, pinch to zoom |
-| Zoom | Scroll wheel | Pinch |
-| Chase / Overhead Tactical camera | `V` | **CAM** |
-| Retry room | `R` | Tap **RETRY** |
-| Mute | `M` | Pause menu |
-| Pause | `Esc` / `P` | Pause button |
+| Action | Desktop | Mobile | Gamepad |
+| --- | --- | --- | --- |
+| Move (camera-relative) | `WASD` / arrows | Left-half floating thumbstick (soft tilt = tiptoe, full = jog) | Left Stick (smooth analog) / D-Pad |
+| Crouch | `C` toggle, `Shift` hold | **CROUCH** | `B` / `LB` toggle |
+| Context action (choke / vent / grab / switch) | `E` / `Space` | **ACTION** (label changes to `CHOKE`, `VENT`, `GRAB`, `SWITCH`) | `A` |
+| Knock distraction | `Q` / `F` | **KNOCK** | `X` |
+| Orbit camera | Mouse drag, `J` / `L` | Drag the right side, pinch to zoom | Right Stick |
+| Zoom | Scroll wheel | Pinch | — |
+| Chase / Overhead Tactical camera | `V` | **CAM** | `Y` / `RB` |
+| Retry room | `R` | Tap **RETRY** | `A` on Busted screen |
+| Mute | `M` | Pause menu | Pause menu |
+| Pause / Resume | `Esc` / `P` | Pause button | `Start` (`B` also resumes / backs out) |
+| Menus & overlays | Mouse / `Tab` + `Enter` | Tap | D-Pad / Left Stick Up & Down + `A` |
 
 ### How it works
 

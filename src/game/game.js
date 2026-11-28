@@ -644,15 +644,30 @@ export class Game {
   frame(dt) {
     const input = this.input;
     input.poll(dt);
-    if (input.isTouch) this.ui.setTouch(true);
+    if (input.gamepadActive) {
+      this.ui.setTouch(false);
+      this.ui.setGamepadActive(true);
+    } else {
+      this.ui.setGamepadActive(false);
+      if (input.isTouch) this.ui.setTouch(true);
+    }
     this.time += dt;
     const t = this.time;
 
     setSpriteCamera(this.camRig.cur.yaw, this.camRig.cur.pitch);
     if (input.take('mute')) this.toggleMute();
+    if (this.state !== 'playing' && this.state !== 'loading' && input.nav !== 0 && this.ui.activeScreen) {
+      if (this.ui.moveFocus(input.nav)) this.audio.ui();
+    }
     switch (this.state) {
       case 'title':
-        if (input.take('confirm')) this.startRun(this.mode); // Enter repeats the mode the link or the last run chose
+        if (input.take('gpConfirm')) {
+          input.take('confirm');
+          input.take('action');
+          if (!this.ui.activateFocused()) this.startRun(this.mode);
+        } else if (input.take('confirm')) {
+          this.startRun(this.mode); // Enter repeats the mode the link or the last run chose
+        }
         break;
       case 'playing':
         if (input.take('pause')) this.pause();
@@ -660,17 +675,39 @@ export class Game {
         else if (input.take('cam')) this.toggleCam();
         break;
       case 'paused':
-        if (input.take('pause')) this.resume();
+        if (input.take('pause') || input.take('back')) this.resume();
+        else if (input.take('gpConfirm')) {
+          input.take('confirm');
+          input.take('action');
+          this.ui.activateFocused();
+        }
         break;
       case 'failed':
-        if (this.failT > 0.35 && (input.take('retry') || input.take('action') || input.take('confirm'))) this.retry();
+        if (this.ui.activeScreen === 'fail' && input.take('gpConfirm')) {
+          input.take('confirm');
+          input.take('action');
+          this.ui.activateFocused();
+        } else if (this.failT > 0.35 && (input.take('retry') || input.take('action') || input.take('confirm'))) {
+          this.retry();
+        }
         break;
       case 'clear':
-        if (this.clearT > 1.2 && (input.take('confirm') || input.take('action'))) this.nextRoom();
+        if (this.ui.activeScreen === 'clear' && input.take('gpConfirm')) {
+          input.take('confirm');
+          input.take('action');
+          this.ui.activateFocused();
+        } else if (this.clearT > 1.2 && (input.take('confirm') || input.take('action'))) {
+          this.nextRoom();
+        }
         break;
       case 'setup':
       case 'vault':
-        if (input.take('pause')) this.back();
+        if (input.take('pause') || input.take('back')) this.back();
+        else if (input.take('gpConfirm')) {
+          input.take('confirm');
+          input.take('action');
+          this.ui.activateFocused();
+        }
         break;
     }
 
