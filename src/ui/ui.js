@@ -7,6 +7,10 @@ import { THEMES } from '../core/themes.js';
 
 const $ = (id) => document.getElementById(id);
 const SCREENS = ['title', 'pause', 'fail', 'clear', 'vault', 'setup'];
+const KEYS_HINT_KB =
+  '<span><b>WASD</b> move</span><span><b>Shift / C</b> crouch</span><span><b>E / Space</b> action</span><span><b>Q</b> knock</span><span><b>Drag</b> orbit</span><span><b>V</b> camera</span><span><b>Esc</b> pause</span>';
+const KEYS_HINT_GP =
+  '<span><b>L-Stick</b> move</span><span><b>B / LB</b> crouch</span><span><b>A</b> action</span><span><b>X</b> knock</span><span><b>R-Stick</b> orbit</span><span><b>Y / RB</b> camera</span><span><b>Start</b> pause</span>';
 
 export const fmtTime = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 
@@ -55,8 +59,14 @@ export class UI {
   setGamepadActive(on) {
     if (this.gamepadActive === on) return;
     this.gamepadActive = on;
+    this._syncKeysHint();
     if (!on) this.clearGamepadFocus();
     else if (this.activeScreen && !this._gpFocus) this.focusDefault();
+  }
+
+  _syncKeysHint() {
+    const k = $('keys-hint');
+    if (k) k.innerHTML = this.gamepadActive ? KEYS_HINT_GP : KEYS_HINT_KB;
   }
 
   clearGamepadFocus() {
@@ -285,6 +295,7 @@ export class UI {
 
   /** Show the key legend, then let it fade so it never sits in a screenshot. */
   hintKeys(seconds = 7) {
+    this._syncKeysHint();
     const k = $('keys-hint');
     k.classList.remove('faded');
     clearTimeout(this._keysT);

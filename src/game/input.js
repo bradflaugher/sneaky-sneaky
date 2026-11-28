@@ -213,8 +213,6 @@ export class Input {
   /** Call once per frame before reading. */
   poll(dt) {
     const gp = this.gamepad.poll(dt);
-    this.nav = gp.nav;
-    this.navX = gp.navX;
     if (!gp.connected) {
       if (this.gamepadActive) {
         this.gamepadActive = false;
@@ -230,6 +228,8 @@ export class Input {
         this._endStick();
       }
     }
+    this.nav = this.gamepadActive ? gp.nav : 0;
+    this.navX = this.gamepadActive ? gp.navX : 0;
     for (const a of gp.edges) this.edges.add(a);
 
     const k = this.keys;
