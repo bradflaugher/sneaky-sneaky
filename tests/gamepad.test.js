@@ -250,3 +250,17 @@ test('GamepadPoller: button press on pad #2 overrides a drifting pad #1', () => 
   assert.equal(s.edges.has('action'), true);
   assert.equal(s.freshActive, true);
 });
+
+test('GamepadPoller: fresh button press on pad #2 overrides a stuck button on pad #1', () => {
+  const poller = new GamepadPoller();
+  const stuck0 = makePad({ pressed: [GP_BUTTON.B] });
+
+  // Frame 1: pad 0 has B pressed (stuck)
+  const f1 = poller.poll(0.016, [stuck0, makePad()]);
+  assert.equal(f1.edges.has('crouch'), true);
+
+  // Frame 2: pad 0 still holds B, pad 1 makes a fresh X press -> switches to pad 1
+  const f2 = poller.poll(0.016, [stuck0, makePad({ pressed: [GP_BUTTON.X] })]);
+  assert.equal(f2.edges.has('knock'), true);
+  assert.equal(f2.freshActive, true);
+});

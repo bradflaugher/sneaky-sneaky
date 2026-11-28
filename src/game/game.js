@@ -708,7 +708,7 @@ export class Game {
         }
         break;
       case 'clear':
-        if (this.ui.activeScreen === 'clear' && input.take('gpConfirm')) {
+        if (this.clearT > 1.2 && this.ui.activeScreen === 'clear' && input.take('gpConfirm')) {
           input.take('confirm');
           input.take('action');
           this.ui.activateFocused();
