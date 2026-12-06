@@ -57,6 +57,7 @@ jobs:
           npm run lint
           npm test
           npm run build
+          python3 scripts/fingerprint_assets.py dist
           test -f dist/index.html
           test -f dist/_headers
 
