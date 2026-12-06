@@ -10,7 +10,7 @@ const SCREENS = ['title', 'pause', 'fail', 'clear', 'vault', 'setup'];
 const KEYS_HINT_KB =
   '<span><b>WASD</b> move</span><span><b>Shift / C</b> crouch</span><span><b>E / Space</b> action</span><span><b>Q</b> knock</span><span><b>Drag</b> orbit</span><span><b>V</b> camera</span><span><b>Esc</b> pause</span>';
 const KEYS_HINT_GP =
-  '<span><b>L-Stick</b> move</span><span><b>B / LB</b> crouch</span><span><b>A</b> action</span><span><b>X</b> knock</span><span><b>R-Stick</b> orbit</span><span><b>Y / RB</b> camera</span><span><b>Start</b> pause</span>';
+  '<span><b class="gp-btn gp-pill">L-Stick</b> move</span><span><b class="gp-btn gp-b">B</b> / <b class="gp-btn gp-pill">LB</b> crouch</span><span><b class="gp-btn gp-a">A</b> action</span><span><b class="gp-btn gp-x">X</b> knock</span><span><b class="gp-btn gp-pill">R-Stick</b> orbit</span><span><b class="gp-btn gp-y">Y</b> / <b class="gp-btn gp-pill">RB</b> camera</span><span><b class="gp-btn gp-pill">Start</b> pause</span>';
 
 export const fmtTime = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 
@@ -59,6 +59,7 @@ export class UI {
   setGamepadActive(on) {
     if (this.gamepadActive === on) return;
     this.gamepadActive = on;
+    document.body.classList.toggle('gamepad-active', on);
     this._syncKeysHint();
     if (!on) this.clearGamepadFocus();
     else if (this.activeScreen && !this._gpFocus) this.focusDefault();
@@ -67,6 +68,16 @@ export class UI {
   _syncKeysHint() {
     const k = $('keys-hint');
     if (k) k.innerHTML = this.gamepadActive ? KEYS_HINT_GP : KEYS_HINT_KB;
+    const retryKbd = $('btn-retry')?.querySelector('kbd');
+    if (retryKbd) {
+      retryKbd.textContent = this.gamepadActive ? 'A' : 'R';
+      retryKbd.className = this.gamepadActive ? 'gp-btn gp-a' : '';
+    }
+    const nextKbd = $('btn-next')?.querySelector('kbd');
+    if (nextKbd) {
+      nextKbd.textContent = this.gamepadActive ? 'A' : 'Space';
+      nextKbd.className = this.gamepadActive ? 'gp-btn gp-a' : '';
+    }
   }
 
   clearGamepadFocus() {
@@ -273,7 +284,9 @@ export class UI {
     $('btn-action-label').textContent = a ? a.label : 'ACTION';
     const p = $('prompt');
     p.classList.toggle('on', !!a);
-    if (a) p.innerHTML = `<b>${this.gamepadActive ? 'A' : 'E'}</b>${a.text}`;
+    if (a) p.innerHTML = this.gamepadActive
+      ? `<b class="gp-btn gp-a">A</b>${a.text}`
+      : `<b>E</b>${a.text}`;
   }
 
   setCrouch(on) {
