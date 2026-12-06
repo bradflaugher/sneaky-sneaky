@@ -330,6 +330,49 @@ body.touch #prompt {
   margin-right: 4px;
   text-shadow: none;
 }
+#keys-hint b.gp-btn,
+#prompt b.gp-btn,
+.btn kbd.gp-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-family: system-ui, -apple-system, sans-serif;
+  font-weight: 800;
+  line-height: 1;
+  text-shadow: none;
+  letter-spacing: 0.02em;
+}
+#keys-hint b.gp-a, #keys-hint b.gp-b, #keys-hint b.gp-x, #keys-hint b.gp-y,
+.btn kbd.gp-a, .btn kbd.gp-b, .btn kbd.gp-x, .btn kbd.gp-y {
+  min-width: 18px;
+  height: 18px;
+  padding: 0 3px;
+  border-radius: 999px;
+  font-size: 10.5px;
+}
+#prompt b.gp-a {
+  min-width: 22px;
+  height: 22px;
+  padding: 0 5px;
+  border-radius: 999px;
+  font-size: 12px;
+  background: #107c10;
+  color: #fff;
+  border: 2px solid #35b935;
+}
+#keys-hint b.gp-a, .btn kbd.gp-a { background: #107c10; color: #fff; border: 1.5px solid #35b935; }
+#keys-hint b.gp-b, .btn kbd.gp-b { background: #d13438; color: #fff; border: 1.5px solid #f06568; }
+#keys-hint b.gp-x, .btn kbd.gp-x { background: #0078d4; color: #fff; border: 1.5px solid #4ca8f5; }
+#keys-hint b.gp-y, .btn kbd.gp-y { background: #eab308; color: #18181b; border: 1.5px solid #fde047; }
+#keys-hint b.gp-pill, .btn kbd.gp-pill {
+  height: 18px;
+  padding: 0 6px;
+  border-radius: 5px;
+  font-size: 10px;
+  background: #23272f;
+  color: #f4f4f5;
+  border: 1.5px solid rgb(255 255 255 / 28%);
+}
 body.touch #keys-hint {
   display: none;
 }
