@@ -60,7 +60,7 @@ export class UI {
     if (this.gamepadActive === on) return;
     this.gamepadActive = on;
     document.body.classList.toggle('gamepad-active', on);
-    this._syncKeysHint();
+    this.hintKeys(6);
     if (!on) this.clearGamepadFocus();
     else if (this.activeScreen && !this._gpFocus) this.focusDefault();
   }
@@ -306,8 +306,8 @@ export class UI {
     this._bannerT = setTimeout(() => $('banner').classList.remove('on'), seconds * 1000);
   }
 
-  /** Show the key legend, then let it fade so it never sits in a screenshot. */
-  hintKeys(seconds = 7) {
+  /** Show the key legend at full clarity, then gently dim it (wakes on hover or input switch). */
+  hintKeys(seconds = 6) {
     this._syncKeysHint();
     const k = $('keys-hint');
     k.classList.remove('faded');
