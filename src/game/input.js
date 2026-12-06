@@ -228,10 +228,11 @@ export class Input {
     }
     const gp = this.gamepad.poll(dt);
     if (!gp.connected) {
-      if (this.gamepadActive) {
+      if (this.gamepadActive || this._hadTouch) {
         this.gamepadActive = false;
         if (this._hadTouch || window.matchMedia?.('(pointer: coarse)').matches) {
           this.isTouch = true;
+          this._hadTouch = false;
         }
       }
     } else if (gp.freshActive) {
