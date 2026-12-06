@@ -315,8 +315,12 @@ export class UI {
     this._syncKeysHint();
     const k = $('keys-hint');
     k.classList.remove('faded');
+    k.removeAttribute('aria-hidden');
     clearTimeout(this._keysT);
-    this._keysT = setTimeout(() => k.classList.add('faded'), seconds * 1000);
+    this._keysT = setTimeout(() => {
+      k.classList.add('faded');
+      k.setAttribute('aria-hidden', 'true');
+    }, seconds * 1000);
   }
 
   hideBanner() {
