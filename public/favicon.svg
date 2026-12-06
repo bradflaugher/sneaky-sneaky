@@ -1,10 +1,19 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <rect width="64" height="64" rx="14" fill="#050505"/>
-  <path d="M32 34 L6 12 A34 34 0 0 1 58 12 Z" fill="#3ef0d0" opacity=".28"/>
-  <circle cx="32" cy="36" r="13" fill="#e8b88f"/>
-  <path d="M19 31 h26 v6 h-26 z" fill="#ffb347"/>
-  <path d="M44 33 l12 -5 l-2 7 l5 5 l-13 -2 z" fill="#ffb347"/>
-  <circle cx="27" cy="40" r="2.1" fill="#050505"/>
-  <circle cx="37" cy="40" r="2.1" fill="#050505"/>
-  <path d="M9 44 h5 v9 h-5 z M9 56 h5 v4 h-5 z" fill="#ff3b30"/>
+  <rect x="2" y="2" width="60" height="60" rx="14" fill="#101524" stroke="#f5c542" stroke-width="4"/>
+  <!-- Comic stealth searchlight cone -->
+  <path d="M25 29 L8 8 L42 8 Z" fill="#38f2d4" opacity="0.28"/>
+  <!-- Stylized all-black stealth agent bust with crisp rim highlight -->
+  <path d="M9 58 C10 45 17 41 26 41 C35 41 42 45 43 58 Z" fill="#07090f" stroke="#d8e4f0" stroke-width="2.5" stroke-linejoin="round"/>
+  <circle cx="26" cy="29" r="13.5" fill="#07090f" stroke="#d8e4f0" stroke-width="2.5"/>
+  <!-- Bold golden-amber stealth headband + flowing tails -->
+  <path d="M12.5 23.5 H39.5 V29.5 H12.5 Z" fill="#f5c542"/>
+  <path d="M38 25 L47 20 L45 26.5 L49 30.5 L38 29 Z" fill="#f5c542"/>
+  <!-- Glowing cyan stealth eyes (high-contrast at 16x16) -->
+  <ellipse cx="21" cy="33.5" rx="3.4" ry="2.4" fill="#3ef4da"/>
+  <ellipse cx="31" cy="33.5" rx="3.4" ry="2.4" fill="#3ef4da"/>
+  <!-- Bold comic-book crimson alert '!' with crisp white outline -->
+  <g stroke="#ffffff" stroke-width="3.6" stroke-linejoin="round" paint-order="stroke">
+    <path d="M48 11 H56 L54.6 35 H49.4 Z" fill="#ff2a38"/>
+    <circle cx="52" cy="44.5" r="4.2" fill="#ff2a38"/>
+  </g>
 </svg>
