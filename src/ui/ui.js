@@ -48,6 +48,7 @@ export class UI {
     click('btn-fullscreen-title', 'fullscreen');
     click('btn-fullscreen-pause', 'fullscreen');
     if (window.matchMedia('(pointer: coarse)').matches) this.setTouch(true);
+    this._syncKeysHint();
   }
 
   setTouch(on) {
@@ -66,8 +67,11 @@ export class UI {
   }
 
   _syncKeysHint() {
+    const html = this.gamepadActive ? KEYS_HINT_GP : KEYS_HINT_KB;
     const k = $('keys-hint');
-    if (k) k.innerHTML = this.gamepadActive ? KEYS_HINT_GP : KEYS_HINT_KB;
+    if (k) k.innerHTML = html;
+    const pc = $('pause-controls');
+    if (pc) pc.innerHTML = html;
     const retryKbd = $('btn-retry')?.querySelector('kbd');
     if (retryKbd) {
       retryKbd.textContent = this.gamepadActive ? 'A' : 'R';
