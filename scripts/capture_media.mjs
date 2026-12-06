@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+/* global console, process */
 /**
  * Regenerate public/og-image.png (1200x630) for Sneaky Sneaky.
  *
