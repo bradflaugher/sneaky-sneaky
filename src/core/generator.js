@@ -17,8 +17,12 @@
 //
 // A style that cannot fit its footprint falls back to classic.
 //
-// Every room returned has been through both verifiers in solver.js, so it is
-// guaranteed beatable as a perfect ghost: no knockouts, no distractions.
+// Every room returned has been through both verifiers in solver.js, and comes
+// out in one of two flavours (`room.takedowns`):
+//
+//   ghost     (0)   beatable with no knockouts and no distractions
+//   hands-on  (1+)  too well watched for that: beatable once the guards marked
+//                   `takedown` are asleep or lured away
 
 import { RNG, hashSeed } from './rng.js';
 import { FLOOR, WALL, COVER, cellAt, isFloor, DIRS4 } from './grid.js';
@@ -54,8 +58,8 @@ export function layoutStyleFor(seed, level = 1) {
 const NO_MODS = { vision: 1, speed: 1, density: 1, puzzleShift: 0, sizeShift: 0 };
 
 export function guardCountFor(level, density = 1) {
-  const base = level <= 1 ? 1 : level <= 2 ? 2 : level <= 3 ? 3 : Math.min(12, 3 + Math.floor((level - 2) / 2));
-  return Math.max(1, Math.min(14, Math.round(base * density)));
+  const base = level <= 1 ? 1 : Math.min(14, 3 + Math.floor((level - 2) * 0.7));
+  return Math.max(1, Math.min(16, Math.round(base * density)));
 }
 
 /**
@@ -105,7 +109,7 @@ export function generateRoom({ seed, level = 1, theme = null, mods = null, layou
     room.loot.info = lootOverride || flavour.loot;
     room.loot.item = room.loot.info.id;
     room.venue = venueOverride || flavour.venue;
-    if (!placeGuards(room, rng, level, m)) continue;
+    if (!placeGuards(room, rng, level, m, attempt >= 40)) continue;
     return room;
   }
   throw new Error(`Could not generate a room for seed "${seed}" level ${level}`);
@@ -571,7 +575,7 @@ function rollGuard(room, rng, chamberIdx, m) {
   const c = room.chambers[chamberIdx];
   const centre = (cx, cy) => ({ x: cx + 0.5, z: cy + 0.5 });
   const roll = rng.next();
-  const vis = { range: rng.range(6.2, 7.4) * m.vision, half: rng.range(0.47, 0.56) * (1 + (m.vision - 1) * 0.5) };
+  const vis = { range: rng.range(7.8, 9.2) * m.vision, half: rng.range(0.58, 0.7) * (1 + (m.vision - 1) * 0.5) };
   const base = { vis, chamber: chamberIdx, look: rng.int(0, 1e9) };
 
   if (roll < 0.45) {
@@ -699,43 +703,84 @@ function seesStart(room, g) {
   return false;
 }
 
-function placeGuards(room, rng, level, m) {
-  const want = Math.min(guardCountFor(level, m.density), room.chambers.length + 2);
+/** How many guards a hands-on room may expect you to deal with. */
+export const maxTakedowns = (guards) => Math.ceil(guards / 3);
+
+const TAKEDOWN_SECONDS = 8; // par allowance per guard dealt with
+
+/**
+ * Which guards have to go before a route opens up? Peels away the guards most
+ * in the way (loot chamber first, then nearest the loot) until the solver gets
+ * through. Returns { res, out } or null.
+ */
+function solveHandsOn(room, guards, sightCache) {
+  const toLoot = (g) => (g.chamber === room.lootChamber ? 0 : 100) + Math.hypot(g.pts[0].x - room.loot.x, g.pts[0].z - room.loot.z);
+  const order = [...guards].sort((a, b) => toLoot(a) - toLoot(b));
+  const max = maxTakedowns(guards.length);
+  for (let k = 1; k <= max; k++) {
+    const out = order.slice(0, k);
+    const res = solveStealth(room, guards.filter((g) => !out.includes(g)), { sightCache });
+    if (res.ok) return { res, out };
+  }
+  return null;
+}
+
+function placeGuards(room, rng, level, m, allowEmpty) {
+  const want = Math.min(guardCountFor(level, m.density), room.chambers.length + 3);
   // Big compounds cost more per verification, so they get fewer re-rolls
   // before a guard is stood down.
   const rerolls = room.w * room.h > 800 ? 3 : 7;
-  for (let count = want; count >= 0; count--) {
+  for (let count = want; count >= (allowEmpty ? 0 : 1); count--) {
     for (let tries = 0; tries < (count === 0 ? 1 : rerolls); tries++) {
-      const guards = [];
-      const load = room.chambers.map(() => 0);
-      for (let i = 0; i < count; i++) {
-        for (let roll = 0; roll < 30; roll++) {
-          const options = room.chambers.map((_, ci) => ci);
-          const ci =
-            i === 0 && roll < 10
-              ? room.lootChamber
-              : rng.weighted(options, (c) => (c === room.startChamber ? 0.3 : 1) / (1 + load[c] * 2));
-          const g = rollGuard(room, rng, ci, m);
-          if (!g || !patrolIsValid(room, g)) continue;
-          g.timeline = buildTimeline(g);
-          if (seesStart(room, g)) continue;
-          // no two guards on the same beat
-          if (guards.some((o) => o.kind === g.kind && Math.hypot(o.pts[0].x - g.pts[0].x, o.pts[0].z - g.pts[0].z) < 2.5))
-            continue;
-          load[ci]++;
-          guards.push(g);
-          break;
-        }
+      const guards = rollSquad(room, rng, count, m);
+      if (!guards) continue;
+      const sightCache = new Map();
+      let res = solveStealth(room, guards, { sightCache });
+      let out = [];
+      if (!res.ok) {
+        // Too well watched to ghost: fine, as long as it opens up hands-on. A lone guard is always ghostable, so the first room is gentle.
+        if (count < 2) continue;
+        const handsOn = solveHandsOn(room, guards, sightCache);
+        if (!handsOn) continue;
+        ({ res, out } = handsOn);
       }
-      if (guards.length < count) continue;
-      const res = solveStealth(room, guards);
-      if (!res.ok) continue;
-      guards.forEach((g, i) => (g.id = i));
+      guards.forEach((g, i) => {
+        g.id = i;
+        g.takedown = out.includes(g);
+      });
       room.guards = guards;
-      room.par = Math.round(res.time);
+      room.takedowns = out.length;
+      room.par = Math.round(res.time) + out.length * TAKEDOWN_SECONDS;
       room.ghostSteps = res.steps;
       return true;
     }
   }
   return false;
+}
+
+/** Roll `count` guards on distinct, valid beats that never see the spawn, or null. */
+function rollSquad(room, rng, count, m) {
+  const guards = [];
+  const load = room.chambers.map(() => 0);
+  const options = room.chambers.map((_, ci) => ci);
+  for (let i = 0; i < count; i++) {
+    for (let roll = 0; roll < 30; roll++) {
+      const ci =
+        i === 0 && roll < 10
+          ? room.lootChamber
+          : rng.weighted(options, (c) => (c === room.startChamber ? 0.3 : 1) / (1 + load[c] * 2));
+      const g = rollGuard(room, rng, ci, m);
+      if (!g || !patrolIsValid(room, g)) continue;
+      g.timeline = buildTimeline(g);
+      if (seesStart(room, g)) continue;
+      // no two guards on the same beat
+      if (guards.some((o) => o.kind === g.kind && Math.hypot(o.pts[0].x - g.pts[0].x, o.pts[0].z - g.pts[0].z) < 2.5))
+        continue;
+      load[ci]++;
+      guards.push(g);
+      break;
+    }
+    if (guards.length <= i) return null;
+  }
+  return guards;
 }

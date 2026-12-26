@@ -25,7 +25,9 @@ export const DIRS4 = [
  * Grid DDA raycast. (dx, dz) must be normalised. Returns the distance at which
  * the ray is stopped, or maxDist if nothing is hit. Walls always stop the ray;
  * waist-high cover stops it only when `coverBlocks` is true (i.e. when looking
- * for something crouched).
+ * for something crouched). A ray through the exact point where cells meet is
+ * stopped by any of them, so nobody sees through the pinhole between two
+ * cells that only touch at a corner.
  */
 export function castRay(room, ox, oz, dx, dz, maxDist, coverBlocks) {
   let cx = Math.floor(ox);
@@ -41,6 +43,10 @@ export function castRay(room, ox, oz, dx, dz, maxDist, coverBlocks) {
   const cells = room.cells;
   for (;;) {
     let t;
+    if (Math.abs(tMaxX - tMaxY) < 1e-9 && tMaxX < maxDist) {
+      const side = cellAt(room, cx + stepX, cy);
+      if (side === WALL || (coverBlocks && side === COVER)) return tMaxX;
+    }
     if (tMaxX < tMaxY) {
       t = tMaxX;
       cx += stepX;

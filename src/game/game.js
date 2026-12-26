@@ -10,7 +10,7 @@ import { RNG, randomSeedString } from '../core/rng.js';
 import { FLOOR, cellAt, hasLineOfSight, findPath, nearestFloorCell } from '../core/grid.js';
 import { generateRoom } from '../core/generator.js';
 import { poseAt, angDiff } from '../core/patrol.js';
-import { canSee, visionHit, peripheralVision, PERIPHERAL_DETECT_MULT, canChoke, isBumping, detectRate, rankFor, CALLOUT_RADIUS, ALERT_SEARCH_TIME, ALERT_DETECT_MULT, guardsInEarshot, effectiveVision } from '../core/stealth.js';
+import { canSee, visionHit, PERIPHERAL_DETECT_MULT, glimpseRate, NOTICE_HOLD, glimpseVision, canChoke, isBumping, detectRate, rankFor, CALLOUT_RADIUS, ALERT_SEARCH_TIME, ALERT_DETECT_MULT, guardsInEarshot, effectiveVision } from '../core/stealth.js';
 import { THEMES, THEME_IDS } from '../core/themes.js';
 import { crawlRoute, pointAlong } from '../core/ducts.js';
 import { VENT_COLORS } from '../render/themeArt.js';
@@ -44,8 +44,10 @@ const INVESTIGATE_SPEED = 1.9;
 const AWAKE = new Set(['patrol', 'suspicious', 'investigate', 'look', 'return']);
 
 const TIPS = [
-  'Crouch behind waist-high cover and their cones pass right over you.',
-  'Knock to lure a guard over, then slip past where they were.',
+  'Guards see right across a room. Stay low, and put waist-high cover between you.',
+  'Caught in the open at a distance? Crouch and freeze until they look away.',
+  'Knock to lure a guard over, then slip past where they were — or behind them.',
+  'HANDS-ON rooms are too well watched to ghost: put a guard or two to sleep, no penalty.',
   'Follow the ductwork overhead: each vent comes out where its duct ends.',
   'Red beams mean find the switch, or find a vent around them.',
   'Crouch directly behind a guard for a sleeper hold — they have peripheral vision up close. Ghosts skip this.',
@@ -217,6 +219,7 @@ export class Game {
     for (const g of this.guards) {
       disposeCharacter(g.rig);
       g.cone.dispose();
+      g.notice.dispose();
       g.icon.dispose();
     }
     this.guards = [];
@@ -255,7 +258,7 @@ export class Game {
     this.guards = room.guards.map((def) => {
       const rig = buildCharacter(guardSpec(room.themeId, new RNG(def.look)), { resolution: this.lowPower ? 320 : 384 });
       this.scene.add(rig.root);
-      return { def, rig, cone: createCone(this.scene), icon: this.fx.headIcon(), pose: { x: 0, z: 0, ang: 0 }, tmp: {} };
+      return { def, rig, cone: createCone(this.scene), icon: this.fx.headIcon(), notice: this.fx.noticeArc(), pose: { x: 0, z: 0, ang: 0 }, tmp: {} };
     });
     this.resetRoom();
   }
@@ -284,12 +287,13 @@ export class Game {
     this.clearT = 0;
     this.ctx = null;
     for (const g of this.guards) {
-      Object.assign(g, { state: 'patrol', clock: 0, meter: 0, peak: 0, timer: 0, alertT: 0, shoutCd: 0, path: null, pi: 0, blend: 0, wake: null, found: false, speed: 0, zT: 0, lastSeen: null });
+      Object.assign(g, { state: 'patrol', clock: 0, meter: 0, hold: 0, peak: 0, timer: 0, repath: 0, alertT: 0, shoutCd: 0, path: null, pi: 0, blend: 0, wake: null, found: false, speed: 0, zT: 0, lastSeen: null });
       poseAt(g.def.timeline, 0, g.pose);
       g.rig.root.position.set(g.pose.x, 0, g.pose.z);
       g.rig.root.rotation.y = yawOf(g.pose.ang);
       settleCharacter(g.rig, { mode: 'normal', speed: 0 });
       g.cone.setVisible(true);
+      g.notice.set(0);
     }
     room.lasers.forEach((_, i) => this.world.setLaser(i, true));
     this.world.setLootTaken(false);
@@ -469,7 +473,9 @@ export class Game {
     const infinite = this.mode === 'infinite';
     const tipNow = !infinite && !this.activeCase && this.run.roomNo <= TIPS.length && this.setup.start === 'compact' ? tip : null;
     const eyebrow = this.activeCase ? `CASE FILE · ${this.activeCase.caseId}` : `${infinite ? 'ENDLESS RUN · ROOM' : 'ISSUE'} #${String(this.run.roomNo).padStart(2, '0')}`;
-    this.ui.banner(`${eyebrow} · ${room.venue}`, `${loot.mission.verb}: ${loot.name}`, tipNow || loot.tagline, tipNow ? 3.4 : 1.8);
+    const n = room.takedowns;
+    const approach = n ? `HANDS-ON · ${n} FREE TAKEDOWN${n > 1 ? 'S' : ''}` : 'GHOSTABLE';
+    this.ui.banner(`${eyebrow} · ${approach} · ${room.venue}`, `${loot.mission.verb}: ${loot.name}`, tipNow || loot.tagline, tipNow ? 3.4 : 2.2);
     this.ui.hintKeys();
     if (this.input.gamepadActive && !this._audioHintShown && !this.audio.muted && (!this.audio.ctx || this.audio.ctx.state !== 'running')) {
       this._audioHintShown = true;
@@ -632,6 +638,7 @@ export class Game {
     this.ui.flash();
     this.ui.setAction(null);
     this.fx.setPrompt(null);
+    for (const g of this.guards) g.notice.set(0);
     this.camRig.shake = 0.5;
     if (navigator.vibrate) navigator.vibrate([40, 30, 120]);
   }
@@ -640,7 +647,7 @@ export class Game {
     this.state = 'clear';
     this.clearT = 0;
     const s = this.stats;
-    const res = rankFor({ time: s.time, par: this.room.par, knockouts: s.knockouts, closeCalls: s.closeCalls });
+    const res = rankFor({ time: s.time, par: this.room.par, knockouts: s.knockouts, closeCalls: s.closeCalls, takedowns: this.room.takedowns });
     const loot = this.room.loot.info;
     // every game type (each difficulty, and Endless Run) keeps its own mini case file
     const gameType = gameTypeOf(this.mode, this.setup);
@@ -648,7 +655,7 @@ export class Game {
     this.run.streak++;
     recordRoom(this.save, gameType, { ghost: res.ghost, streak: this.run.streak, knockouts: s.knockouts });
     storeSave(this.save);
-    this.result = { ...res, time: s.time, par: this.room.par, knockouts: s.knockouts, closeCalls: s.closeCalls, loot, venue: this.room.venue, isNew, streak: this.run.streak, meta: this.runLabel(), infinite: this.mode === 'infinite' };
+    this.result = { ...res, time: s.time, par: this.room.par, knockouts: s.knockouts, takedowns: this.room.takedowns, closeCalls: s.closeCalls, loot, venue: this.room.venue, isNew, streak: this.run.streak, meta: this.runLabel(), infinite: this.mode === 'infinite' };
     this.audio.stopMusic();
     this.audio.fanfare();
     this.fx.burst(this.player.x, 1.2, this.player.z, 0x5aff9a, 26);
@@ -753,7 +760,7 @@ export class Game {
         g.rig.root.rotation.y = yawOf(g.pose.ang);
         animateCharacter(g.rig, { mode: 'alert', t }, dt);
         g.icon.set('!', g.pose.x, g.rig.height + 0.45, g.pose.z, 1, dt);
-        g.cone.update(this.room, g.pose, g.def.vis, 1, true, t);
+        g.cone.update(this.room, g.pose, g.def.vis, 1, true);
       }
       animateCharacter(this.playerRig, { mode: 'alert', crouch: false, t }, dt);
     }
@@ -807,15 +814,12 @@ export class Game {
         lasers: this.lasers,
         guards: this.guards.map((g) => {
           const vis = effectiveVision(g.def.vis, g.alertT > 0);
-          const periph = peripheralVision(vis, false);
           return {
             x: g.pose.x,
             z: g.pose.z,
             ang: g.pose.ang,
             range: vis.range,
             half: vis.half,
-            periphRange: periph.range,
-            periphHalf: periph.half,
             meter: g.meter,
             asleep: g.state === 'asleep' || g.state === 'held',
             alert: g.state === 'alert',
@@ -1199,6 +1203,8 @@ export class Game {
       const vis = effectiveVision(g.def.vis, heightened);
       g.speed = 0;
       let mode = 'normal';
+      let sway = 0;
+      g.notice.set(0);
 
       if (g.state === 'asleep') {
         g.zT -= dt;
@@ -1220,19 +1226,23 @@ export class Game {
 
       // ---- senses
       let sees = false;
+      let clearly = false; // up close or in the focused gaze, not just a glimpse
       if (live && !p.hidden) {
         const dist = Math.hypot(p.x - g.pose.x, p.z - g.pose.z);
         const hit = visionHit(room, g.pose, p.x, p.z, p.crouched, vis);
         if (isBumping(room, g.pose, p.x, p.z)) {
-          sees = true;
+          sees = clearly = true;
           g.meter += 7 * dt;
         } else if (hit) {
-          sees = true;
           const mult = this.activeMods().detect * (heightened ? ALERT_DETECT_MULT : 1);
           const zoneMult = hit === 'peripheral' ? PERIPHERAL_DETECT_MULT : hit === 'close' ? 1.25 : 1;
-          g.meter += detectRate(dist, vis.range, p.crouched) * mult * zoneMult * dt;
+          clearly = hit !== 'glimpse';
+          const rate = clearly ? detectRate(dist, vis.range, p.crouched) * zoneMult : glimpseRate(dist, glimpseVision(vis, p.crouched).range, p.crouched, p.speed);
+          sees = rate > 0;
+          g.meter += rate * mult * dt;
         }
         if (sees) {
+          g.hold = NOTICE_HOLD;
           g.lastSeen = { x: p.x, z: p.z };
           g.peak = Math.max(g.peak, g.meter);
           if (g.meter >= 1) {
@@ -1242,7 +1252,9 @@ export class Game {
           }
         }
       }
-      if (!sees) g.meter = Math.max(0, g.meter - (heightened ? 0.3 : 0.45) * dt);
+      // attention lingers before it fades, so dipping in and out adds up
+      if (!sees && g.hold > 0) g.hold -= dt;
+      else if (!sees) g.meter = Math.max(0, g.meter - (heightened ? 0.3 : 0.45) * dt);
 
       // a guard who finds a napping colleague gets suspicious, calls out to nearby guards, and searches
       if (live && (g.state === 'patrol' || g.state === 'return' || g.state === 'look' || g.state === 'investigate')) {
@@ -1262,6 +1274,18 @@ export class Game {
       }
 
       // ---- behaviour
+      if (g.meter > 0.3 && sees && (g.state === 'patrol' || g.state === 'return' || (g.state === 'look' && !g.wake))) {
+        if (g.state === 'patrol') this.stats.closeCalls++;
+        g.state = 'suspicious';
+        g.timer = 0;
+        g.stare = 0;
+        g.path = null;
+        g.alertT = Math.max(g.alertT, ALERT_SEARCH_TIME * 0.6);
+        this.audio.suspicious();
+        // a clear sighting is worth a shout; a shape across the room gets a closer look
+        if (clearly) this.callOut(g, 'HEY!', g.lastSeen.x, g.lastSeen.z);
+        else this.fx.stamp('HM?', '#ffd23a', g.pose.x, 2.55, g.pose.z, 0.7, 1.1, '#0b0d12');
+      }
       switch (g.state) {
         case 'patrol': {
           g.clock += dt;
@@ -1271,26 +1295,29 @@ export class Game {
           if (g.blend > 0) {
             g.blend -= dt;
             g.pose.ang = approachAngle(g.pose.ang, tp.ang, 5 * dt);
-          } else g.pose.ang = tp.ang;
-          g.speed = tp.moving ? g.def.speed : 0;
-          if (g.meter > 0.3) {
-            g.state = 'suspicious';
-            g.timer = 0;
-            g.alertT = Math.max(g.alertT, ALERT_SEARCH_TIME * 0.6);
-            this.stats.closeCalls++;
-            this.audio.suspicious();
-            if (g.lastSeen) this.callOut(g, 'HEY!', g.lastSeen.x, g.lastSeen.z);
+          } else {
+            g.pose.ang = tp.ang;
+            sway = tp.sway; // the torch sweeps; the body keeps marching straight
           }
+          g.speed = tp.moving ? g.def.speed : 0;
           break;
         }
         case 'suspicious': {
           mode = 'suspicious';
           if (g.lastSeen) g.pose.ang = approachAngle(g.pose.ang, Math.atan2(g.lastSeen.z - g.pose.z, g.lastSeen.x - g.pose.x), 3.2 * dt);
           g.timer = sees ? 0 : g.timer + dt;
+          g.stare = sees ? (g.stare || 0) + dt : 0;
+          if (g.stare > 0.7 && !clearly && g.lastSeen) {
+            // still can't make it out from here: walk over
+            this.investigate(g, g.lastSeen.x, g.lastSeen.z);
+            break;
+          }
           if (g.timer > 1.0) {
-            if (g.peak >= 0.5 && g.lastSeen) {
-              g.alertT = Math.max(g.alertT, ALERT_SEARCH_TIME);
-              this.callOut(g, 'OVER HERE!', g.lastSeen.x, g.lastSeen.z);
+            if (g.peak > 0.3 && g.lastSeen) {
+              if (g.peak >= 0.5) {
+                g.alertT = Math.max(g.alertT, ALERT_SEARCH_TIME);
+                this.callOut(g, 'OVER HERE!', g.lastSeen.x, g.lastSeen.z);
+              }
               this.investigate(g, g.lastSeen.x, g.lastSeen.z);
             } else this.startReturn(g);
             g.peak = 0;
@@ -1298,6 +1325,12 @@ export class Game {
           break;
         }
         case 'investigate': {
+          // keeps after a moving target rather than the spot it was first seen
+          g.repath -= dt;
+          if (sees && !g.wake && g.repath <= 0) {
+            g.repath = 0.5;
+            this.investigate(g, g.lastSeen.x, g.lastSeen.z);
+          }
           const moveSpeed = heightened ? INVESTIGATE_SPEED * 1.15 : INVESTIGATE_SPEED;
           if (this.followPath(g, dt, moveSpeed)) {
             g.state = 'look';
@@ -1336,9 +1369,10 @@ export class Game {
       }
 
       g.rig.root.position.set(g.pose.x, 0, g.pose.z);
-      g.rig.root.rotation.y = yawOf(g.pose.ang);
+      g.rig.root.rotation.y = yawOf(g.pose.ang - sway);
       animateCharacter(g.rig, { mode, speed: g.speed, t }, dt);
-      g.cone.update(room, g.pose, vis, Math.min(1, heightened ? Math.max(g.meter, 0.35) : g.meter), false, t);
+      if (live && g.meter > 0.02) g.notice.set(g.meter, p.x, p.z, Math.atan2(g.pose.z - p.z, g.pose.x - p.x), t);
+      g.cone.update(room, g.pose, vis, Math.min(1, heightened ? Math.max(g.meter, 0.35) : g.meter), false);
       const wary = g.state === 'suspicious' || g.state === 'investigate' || g.state === 'look' || heightened;
       if (wary || g.meter > 0.12) g.icon.set('?', g.pose.x, g.rig.height + 0.3, g.pose.z, wary ? Math.max(0.6, g.meter) : g.meter, dt);
       else g.icon.set(null);

@@ -1,12 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { generateRoom, patrolIsValid, guardCountFor } from '../src/core/generator.js';
+import { generateRoom, patrolIsValid, guardCountFor, maxTakedowns } from '../src/core/generator.js';
 import { FLOOR, WALL, COVER, cellAt, isFloor, roomToAscii } from '../src/core/grid.js';
 import { solveTopology, solveStealth, STEP_DT } from '../src/core/solver.js';
 import { poseAt, buildTimeline } from '../src/core/patrol.js';
 import { canSee, isBumping } from '../src/core/stealth.js';
 import { THEME_IDS } from '../src/core/themes.js';
-import { floodFromStart, roomFromAscii } from './helpers.js';
+import { floodFromStart, roomFromAscii, onDuty } from './helpers.js';
 
 const SEEDS_PER_THEME = 22; // 10 themes x 22 = 220 rooms
 const rooms = [];
@@ -82,20 +82,20 @@ test('every room: topologically solvable (loot -> exit with vents/switches)', ()
   for (const r of rooms) assert.ok(solveTopology(r).ok, label(r));
 });
 
-test('every room: a perfect-ghost route exists (re-verified independently)', () => {
+test('every room: its proven route exists (re-verified independently)', () => {
   for (const r of rooms) {
-    const guards = r.guards.map((g) => ({ timeline: buildTimeline(g), vis: g.vis }));
+    const guards = onDuty(r).map((g) => ({ timeline: buildTimeline(g), vis: g.vis }));
     const res = solveStealth(r, guards);
     assert.ok(res.ok, `no ghost route\n${label(r)}`);
     assert.equal(res.steps, r.ghostSteps);
   }
 });
 
-test('ghost routes survive continuous replay against real guard vision', () => {
+test('proven routes survive continuous replay against real guard vision', () => {
   let replayed = 0;
   for (const r of rooms) {
     if (!r.guards.length) continue;
-    const res = solveStealth(r, r.guards, { wantPath: true });
+    const res = solveStealth(r, onDuty(r), { wantPath: true });
     assert.ok(res.ok && res.path.length > 1);
     replayed++;
     const pose = {};
@@ -110,10 +110,11 @@ test('ghost routes survive continuous replay against real guard vision', () => {
         const t = (a.step + k) * STEP_DT;
         const px = a.cx + 0.5 + (b.cx - a.cx) * k;
         const pz = a.cy + 0.5 + (b.cy - a.cy) * k;
-        for (const g of r.guards) {
+        for (const g of onDuty(r)) {
           poseAt(g.timeline, t, pose);
-          assert.ok(!canSee(r, pose, px, pz, true, g.vis), `seen at t=${t.toFixed(2)} (${px},${pz})\n${label(r)}`);
-          assert.ok(!isBumping(r, pose, px, pz), `bumped a guard at t=${t.toFixed(2)}\n${label(r)}`);
+          // the label redraws the whole room: only build it on failure
+          if (canSee(r, pose, px, pz, true, g.vis)) assert.fail(`seen at t=${t.toFixed(2)} (${px},${pz})\n${label(r)}`);
+          if (isBumping(r, pose, px, pz)) assert.fail(`bumped a guard at t=${t.toFixed(2)}\n${label(r)}`);
         }
       }
     }
@@ -221,17 +222,31 @@ test('guards: valid patrols that stay on open floor and never watch the spawn', 
       kinds.add(g.kind);
       assert.ok(patrolIsValid(r, g), label(r));
       assert.ok(g.timeline.period > 1);
-      assert.ok(g.vis.range > 5 && g.vis.half > 0.3 && g.vis.half < 0.7);
+      assert.ok(g.vis.range > 5 && g.vis.half > 0.3 && g.vis.half <= 0.7);
       const pose = {};
       for (let t = 0; t < g.timeline.period; t += 0.1) {
         poseAt(g.timeline, t, pose);
-        assert.ok(isFloor(r, Math.floor(pose.x), Math.floor(pose.z)), `guard left the floor\n${label(r)}`);
-        assert.ok(!canSee(r, pose, r.start.x, r.start.z, false, g.vis), `guard can see the spawn\n${label(r)}`);
+        if (!isFloor(r, Math.floor(pose.x), Math.floor(pose.z))) assert.fail(`guard left the floor\n${label(r)}`);
+        if (canSee(r, pose, r.start.x, r.start.z, false, g.vis)) assert.fail(`guard can see the spawn\n${label(r)}`);
       }
     }
   }
   assert.deepEqual([...kinds].sort(), ['lookout', 'loop', 'pingpong']);
   assert.ok(total >= rooms.length * 1.5, `rooms should be well guarded, got ${total} guards`);
+});
+
+test('beatability: rooms are ghostable or hands-on, and honest about which', () => {
+  const handsOn = rooms.filter((r) => r.takedowns > 0);
+  assert.ok(handsOn.length > 5, `some rooms need a hand, got ${handsOn.length}`);
+  assert.ok(handsOn.length < rooms.length / 2, `most rooms stay ghostable, got ${handsOn.length} hands-on`);
+  for (const r of rooms) {
+    assert.equal(r.guards.filter((g) => g.takedown).length, r.takedowns, label(r));
+    if (r.level === 1) assert.equal(r.takedowns, 0, 'the first room is always ghostable');
+    if (r.takedowns) {
+      assert.ok(r.takedowns <= maxTakedowns(r.guards.length), label(r));
+      assert.equal(solveStealth(r, r.guards).ok, false, `hands-on room was ghostable all along\n${label(r)}`);
+    }
+  }
 });
 
 test('difficulty ramps: later rooms are bigger and busier', () => {

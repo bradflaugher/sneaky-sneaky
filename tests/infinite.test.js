@@ -7,7 +7,7 @@ import { buildTimeline } from '../src/core/patrol.js';
 import { FLOOR, roomToAscii } from '../src/core/grid.js';
 import { THEME_IDS } from '../src/core/themes.js';
 import { DEFAULT_SETUP, PRESET_IDS, RUN_MODES, resolveMods, modeFromParams, modeToParams, gameTypeOf, setupFromParams, setupToParams, describeRun } from '../src/core/difficulty.js';
-import { floodFromStart } from './helpers.js';
+import { floodFromStart, onDuty } from './helpers.js';
 
 const SEEDS = ['velvet-otter-123', 'quiet-moth-777', 'A', '', '∞ seed with spaces'];
 
@@ -168,7 +168,7 @@ test('every infinite room is connected, solvable and has a verified perfect-ghos
     const seen = floodFromStart(r);
     for (let i = 0; i < r.cells.length; i++) if (r.cells[i] === FLOOR) assert.ok(seen[i], `unreachable floor\n${label(r)}`);
     assert.ok(solveTopology(r).ok, label(r));
-    const res = solveStealth(r, r.guards.map((g) => ({ timeline: buildTimeline(g), vis: g.vis })));
+    const res = solveStealth(r, onDuty(r).map((g) => ({ timeline: buildTimeline(g), vis: g.vis })));
     assert.ok(res.ok, `no ghost route\n${label(r)}`);
     assert.equal(res.steps, r.ghostSteps);
   }

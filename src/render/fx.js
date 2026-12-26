@@ -92,6 +92,57 @@ export function createFx(parent) {
         },
       };
     },
+    /**
+     * "Someone is noticing you": an arc on the floor round the thief, pointing
+     * at the guard responsible and filling as they make up their mind.
+     */
+    noticeArc() {
+      const SEGS = 28;
+      const SPAN = 1.0; // radians
+      const flat = (geo, color, opacity) => {
+        const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color, transparent: true, opacity, side: THREE.DoubleSide, depthTest: false, depthWrite: false, fog: false }));
+        m.renderOrder = 58;
+        return m;
+      };
+      const back = flat(new THREE.RingGeometry(0.98, 1.42, SEGS, 1, -SPAN / 2 - 0.05, SPAN + 0.1), 0x0b0d12, 0.88);
+      const fill = flat(new THREE.RingGeometry(1.05, 1.35, SEGS, 1, -SPAN / 2, SPAN), 0xffffff, 1);
+      const tip = flat(new THREE.CircleGeometry(0.26, 3), 0xffffff, 1);
+      tip.position.x = 1.62;
+      const holder = new THREE.Group();
+      holder.add(back, fill, tip);
+      holder.rotation.order = 'YXZ';
+      holder.rotation.x = -Math.PI / 2;
+      holder.visible = false;
+      group.add(holder);
+      const parts = [back, fill, tip];
+      const calm = new THREE.Color(0xfff3c4);
+      const wary = new THREE.Color(0xffd23a);
+      const hot = new THREE.Color(0xe5352b);
+      return {
+        /** amount 0 hides it; ang is the bearing from the thief to the guard. */
+        set(amount, x = 0, z = 0, ang = 0, t = 0) {
+          holder.visible = amount > 0.02;
+          if (!holder.visible) return;
+          holder.position.set(x, 0.08, z);
+          holder.rotation.y = -ang;
+          const k = Math.min(1, amount);
+          // fill outwards from the middle of the arc
+          const half = Math.max(1, Math.round((k * SEGS) / 2));
+          fill.geometry.setDrawRange((SEGS / 2 - half) * 6, half * 12);
+          if (k < 0.4) fill.material.color.copy(calm).lerp(wary, k / 0.4);
+          else fill.material.color.copy(wary).lerp(hot, (k - 0.4) / 0.6);
+          tip.material.color.copy(fill.material.color);
+          holder.scale.setScalar(1 + (k > 0.5 ? Math.sin(t * 18) * 0.05 : 0));
+        },
+        dispose() {
+          holder.removeFromParent();
+          for (const p of parts) {
+            p.geometry.dispose();
+            p.material.dispose();
+          }
+        },
+      };
+    },
     burst(x, y, z, color, n = 16) {
       for (let i = 0; i < n; i++) {
         const s = sprite(glow, color);

@@ -5,6 +5,9 @@
 // Angles are radians in the XZ plane: direction = (cos a, sin a).
 
 export const TURN_SPEED = 2.6; // rad/s when pivoting at a waypoint
+export const GAZE_SWAY = 0.4; // radians a walking guard's gaze sweeps to either side
+const SWAY_PERIOD = 3.2; // seconds per left-right sweep, roughly
+export const PATROL_TICK = 0.1; // every patrol lap lasts a whole number of these
 
 const TAU = Math.PI * 2;
 
@@ -19,7 +22,8 @@ export function angDiff(a, b) {
 /**
  * def: { kind: 'loop' | 'pingpong' | 'lookout', pts: [{x, z}], speed, wait,
  *        angles: [rad], dwell, sweepSpeed }
- * Returns { segs, period }.
+ * Returns { segs, period }. Legs are stretched a hair so the period is a whole
+ * number of PATROL_TICKs: the solver then only has to look at a single lap.
  */
 export function buildTimeline(def) {
   const segs = [];
@@ -62,15 +66,24 @@ export function buildTimeline(def) {
       if (Math.abs(d) > 1e-4) segs.push({ type: 'turn', x: b.x, z: b.z, a0: h, da: d, dur: Math.abs(d) / TURN_SPEED });
     }
   }
+  const raw = segs.reduce((sum, s) => sum + s.dur, 0);
+  const stretch = (Math.ceil(raw / PATROL_TICK - 1e-6) * PATROL_TICK) / raw;
   let t = 0;
   for (const s of segs) {
+    s.dur *= stretch;
     s.t0 = t;
     t += s.dur;
   }
   return { segs, period: t };
 }
 
-/** Pose {x, z, ang, moving} of a timeline at time t (seconds). Writes into `out`. */
+/** Gaze offset from the walking direction. Zero at both ends of a leg, so turns stay smooth. */
+function gazeSway(s, k) {
+  const sweeps = Math.round(s.dur / SWAY_PERIOD);
+  return sweeps > 0 ? GAZE_SWAY * Math.sin(TAU * sweeps * k) : 0;
+}
+
+/** Pose {x, z, ang, sway, moving} of a timeline at time t (seconds). Writes into `out`. */
 export function poseAt(tl, t, out = {}) {
   let u = t % tl.period;
   if (u < 0) u += tl.period;
@@ -84,10 +97,12 @@ export function poseAt(tl, t, out = {}) {
   }
   const s = segs[lo];
   const k = s.dur > 0 ? Math.min(1, (u - s.t0) / s.dur) : 0;
+  out.sway = 0;
   if (s.type === 'move') {
     out.x = s.x + (s.x1 - s.x) * k;
     out.z = s.z + (s.z1 - s.z) * k;
-    out.ang = s.a0;
+    out.sway = gazeSway(s, k);
+    out.ang = s.a0 + out.sway;
     out.moving = true;
   } else if (s.type === 'turn') {
     out.x = s.x;

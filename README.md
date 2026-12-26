@@ -12,7 +12,7 @@ desktop controls and portrait + landscape phone controls.
 No weapons, ever. You are a pacifist spy on a string of very silly
 assignments: photograph it, decrypt it, rescue it, swap it, verify it. Sneak
 past guards, crouch behind cover, crawl the ductwork, knock to distract and
-put the occasional guard to sleep. If a guard's vision cone fills up, the `!` pops and the mission is
+put the occasional guard to sleep. If a guard gets a good enough look at you, the `!` pops and the mission is
 over — one tap (or `R` / `Space`) and you're back at the start of the room.
 
 Everything is procedural: rooms, guards, textures, characters, loot props and
@@ -138,8 +138,8 @@ in a smooth, lit 3D diorama.
   pavers and misty iron-framed glass in the rain (greenhouse), honey
   herringbone and cedar under icy moonlight and falling snow (alpine), glazed
   subway tile and a yellow platform stripe under sodium lamps (subway).
-- **Cones and lettering**: vision cones are translucent washes with a halftone
-  fill and an inked edge; `TAP! TAP!`, `SHHH...`, `ZZZ...`, `YOINK!` and the
+- **Torchlight and lettering**: each guard throws a soft pool of light whose
+  halftone dots shrink away with distance, with no outline; `TAP! TAP!`, `SHHH...`, `ZZZ...`, `YOINK!` and the
   `?!` / `!!` bursts are drawn as hand-lettered stamps in the world.
 - **Interface**: cream comic panels with ink borders and hard offset shadows,
   yellow caption boxes, a cover-style title ("ISSUE #1"), `BUSTED!!` and
@@ -169,16 +169,29 @@ npm run dev        # http://localhost:5173
 
 ### How it works
 
-- **Vision cones are real.** Each cone is raycast against the room every
-  frame, so walls and cover visibly cut it. The washed part sees you even
-  crouched; the dots-only part only sees you standing (it's looking over
-  waist-high cover).
-- **Detection is a meter, not a tripwire.** Close up it fills almost
-  instantly; at the far edge you get about a second. Cyan → amber `?` → red `!`.
+- **Guards see the room, not a cone.** Their torchlight shows where they are
+  looking, but there is no safe line to stand just outside of: a standing
+  thief is noticed right across a room (about 18 m, walls permitting), a
+  crouching one from about 11 m. Walking guards sweep their gaze from side
+  to side.
+- **Cover is what hides you.** The light is raycast against the room every
+  frame. Wherever cover throws a shadow, you are invisible while crouched.
+- **Detection is a meter, not a tripwire.** In the focused gaze it fills in under
+  two seconds, and almost at once up close; a distant glimpse takes over three, and
+  running speeds it up. Crouch and freeze and a distant glimpse slides right off.
+  Attention lingers before it fades, so weaving in and out adds up.
+- **You can feel it coming.** An arrow round the thief points at each guard
+  who is noticing you and fills cream → amber → red.
+- **Guards come and look.** One who half-sees something turns, stares, walks
+  over and follows you if you keep moving. A clear sighting gets a shout that
+  brings nearby colleagues too.
 - **Jogging is loud.** Running next to a guard makes them turn round.
   Crouching and tiptoeing are silent.
 - **Sleeper hold.** Get close, directly behind a guard, and take the prompt.
   A guard who spots a sleeping colleague walks over and wakes them up.
+- **Ghostable or hands-on.** The room briefing says which. Ghostable rooms can
+  be cleared untouched; hands-on rooms are too well watched for that and come
+  with free takedowns that do not dent your rank.
 - **Knock** sends guards in earshot to investigate where you were standing.
 - **Vents and ductwork.** Every vent pair is joined by a visible steel duct
   running overhead, colour-striped to match its grates, so you can read where
@@ -196,7 +209,7 @@ npm run dev        # http://localhost:5173
 It is saved in `localStorage` and mirrored into the address bar, so a link
 reproduces the exact setup.
 
-| Difficulty | Detection | Cone reach | Also |
+| Difficulty | Detection | Sight range | Also |
 | --- | --- | --- | --- |
 | Tourist (Relaxed) | 0.65× | 0.88× | calmer patrols, fewer guards, puzzles arrive later |
 | Operative (Classic) | 1× | 1× | the default |
@@ -212,10 +225,10 @@ reproduces the exact setup.
 
 | Starting size | Tier | Roughly |
 | --- | --- | --- |
-| Compact | 1 | 3 chambers, 1 guard |
+| Compact | 1 | 3 chambers, 1 guard, always ghostable |
 | Standard | 4 | 4–5 chambers, 4 guards, first lasers |
-| Large Compound | 8 | ~7 chambers, 6 guards, 3 vents |
-| Mega-Facility | 14 | 48 × 30 m, 10–15 chambers, 9–14 guards, ~5 vents, 2–3 laser doors |
+| Large Compound | 8 | ~7 chambers, 7 guards, 3 vents |
+| Mega-Facility | 14 | 48 × 30 m, 10–15 chambers, 11–16 guards, ~5 vents, 2–3 laser doors |
 
 Rooms stop growing at tier 20 but the run never ends. **Fine tuning** adds
 Guard Alertness (50–200 %) and Vision Range (80–130 %) sliders on top of the
@@ -224,7 +237,7 @@ room briefing and clear screen show the current state, e.g.
 `SECTOR 07 · LARGE COMPOUND · OPERATIVE · CLASSIC RAMP` (a `+` after the
 difficulty means the sliders are off default).
 
-Vision range, patrol speed and guard count feed the generator, so the ghost
+Vision range, patrol speed and guard count feed the generator, so the
 route is re-proved for whatever you pick. Detection speed only changes how
 quickly a guard who *can* see you reacts, so it never affects solvability.
 
@@ -287,12 +300,19 @@ is ever returned:
    and exit are physically reachable using doors, vents and switches.
 2. **Ghost route** — BFS over a time-expanded graph. Guard patrols are pure
    functions of time (`src/core/patrol.js`), so the solver knows exactly where
-   every cone will be. It searches for a crouch-walk route that is never
-   inside any padded vision cone, with no knockouts and no distractions.
+   every guard will be looking. It searches for a crouch-walk route that is
+   never inside any guard's padded sight, glimpses included, with no knockouts
+   and no distractions.
 
-If no ghost route exists the guards are re-rolled, and as a last resort
-thinned out. So every room can be beaten as a perfect ghost; knockouts and
-knocking are there to make it easier, never because you have to.
+That gives two levels of beatable, recorded as `room.takedowns`:
+
+- **Ghostable** (`0`): the route exists with every guard on duty.
+- **Hands-on** (`1+`): it does not, but it opens up once the guards marked
+  `takedown` (at most a third of them) are asleep or lured away. The solver
+  proves the route without them; getting to them is the puzzle. They cost
+  nothing in the ranking, and par allows time for each.
+
+A squad that fits neither is re-rolled, and as a last resort thinned out.
 
 ## Project layout
 
@@ -315,7 +335,7 @@ src/core/             pure logic, no three.js, unit tested
   loot.js             mission targets, mission verbs, signature items
   ducts.js            duct routing and the crawl path
 src/render/           three.js: 2D comic sprite illustrator, standee rigs, painted
-                      textures, world, cones, comic stamps, print finishing pass
+                      textures, world, torchlight, comic stamps, print finishing pass
 src/game/             game loop, camera, input, audio, save data
 src/ui/               HUD/menus, radar, mission setup panel
 tests/                node:test suites
@@ -332,7 +352,7 @@ npm run preview  # serve dist/ locally
 ```
 
 The tests cover solvability (both verifiers, plus a continuous replay of each
-ghost route against the real vision code), vent placement and connectivity,
+route against the real vision code), vent placement and connectivity,
 laser/switch pairing, patrol validity, line-of-sight and cover occlusion, the
 choke-out angle maths, every difficulty preset, the ramp-pace calculations, and
 Large Compound / Mega-Facility generation speed and solvability.
