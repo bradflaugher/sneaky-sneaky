@@ -1,4 +1,4 @@
-// Soliton-style tactical radar: north-up minimap with live guard cones.
+// Soliton-style tactical radar: north-up minimap with live guard headings.
 
 import { WALL, COVER, castRay } from '../core/grid.js';
 import { VENT_COLORS } from '../render/themeArt.js';
@@ -108,7 +108,7 @@ export class Radar {
       g.fillRect(X(room.exit.cx + 0.1), Y(room.exit.cy + 0.1), s * 0.8, s * 0.8);
     }
 
-    // guards and their real, occluded cones
+    // guards and roughly where they are looking
     for (const gd of state.guards) {
       if (gd.asleep) {
         g.fillStyle = '#6f8090';
@@ -117,22 +117,14 @@ export class Radar {
         continue;
       }
       const col = gd.alert ? '229,53,43' : gd.meter > 0.3 || gd.wary ? '255,210,58' : '58,232,255';
-      if (gd.periphRange && gd.periphHalf) {
-        g.fillStyle = `rgba(${col},0.16)`;
-        g.beginPath();
-        g.moveTo(X(gd.x), Y(gd.z));
-        const PN = 18;
-        for (let i = 0; i <= PN; i++) {
-          const a = gd.ang - gd.periphHalf + (2 * gd.periphHalf * i) / PN;
-          const d = castRay(room, gd.x, gd.z, Math.cos(a), Math.sin(a), gd.periphRange, false);
-          g.lineTo(X(gd.x + Math.cos(a) * d), Y(gd.z + Math.sin(a) * d));
-        }
-        g.fill();
-      }
-      g.fillStyle = `rgba(${col},0.33)`;
+      // a fading wedge: which way they face, not exactly how far they see
+      const fade = g.createRadialGradient(X(gd.x), Y(gd.z), 0, X(gd.x), Y(gd.z), gd.range * s);
+      fade.addColorStop(0, `rgba(${col},0.55)`);
+      fade.addColorStop(1, `rgba(${col},0)`);
+      g.fillStyle = fade;
       g.beginPath();
       g.moveTo(X(gd.x), Y(gd.z));
-      const N = 12;
+      const N = 16;
       for (let i = 0; i <= N; i++) {
         const a = gd.ang - gd.half + (2 * gd.half * i) / N;
         const d = castRay(room, gd.x, gd.z, Math.cos(a), Math.sin(a), gd.range, false);

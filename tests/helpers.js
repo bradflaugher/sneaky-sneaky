@@ -30,3 +30,6 @@ export function floodFromStart(room) {
   }
   return seen;
 }
+
+/** The guards a room's proven route has to get past: everyone but its takedowns. */
+export const onDuty = (room) => room.guards.filter((g) => !g.takedown);

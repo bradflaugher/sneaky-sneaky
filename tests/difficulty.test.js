@@ -7,7 +7,7 @@ import { buildTimeline, poseAt } from '../src/core/patrol.js';
 import { canSee, isBumping } from '../src/core/stealth.js';
 import { FLOOR, roomToAscii } from '../src/core/grid.js';
 import { THEME_IDS } from '../src/core/themes.js';
-import { floodFromStart } from './helpers.js';
+import { floodFromStart, onDuty } from './helpers.js';
 
 const label = (r) => `seed=${r.seed} level=${r.level} mods=${JSON.stringify(r.mods)}\n${roomToAscii(r)}`;
 
@@ -120,7 +120,7 @@ test('setups survive a round trip through shareable URL params', () => {
 
 const verify = (r) => {
   assert.ok(solveTopology(r).ok, `topology\n${label(r)}`);
-  const guards = r.guards.map((g) => ({ timeline: buildTimeline(g), vis: g.vis }));
+  const guards = onDuty(r).map((g) => ({ timeline: buildTimeline(g), vis: g.vis }));
   const res = solveStealth(r, guards, { wantPath: true });
   assert.ok(res.ok, `no ghost route\n${label(r)}`);
   assert.equal(res.steps, r.ghostSteps);
@@ -231,9 +231,9 @@ test('mega-facility ghost routes survive continuous replay against real guard vi
         const t = (a.step + k) * STEP_DT;
         const px = a.cx + 0.5 + (b.cx - a.cx) * k;
         const pz = a.cy + 0.5 + (b.cy - a.cy) * k;
-        for (const g of r.guards) {
+        for (const g of onDuty(r)) {
           poseAt(g.timeline, t, pose);
-          assert.ok(!canSee(r, pose, px, pz, true, g.vis) && !isBumping(r, pose, px, pz), `seen at t=${t.toFixed(2)}\n${label(r)}`);
+          if (canSee(r, pose, px, pz, true, g.vis) || isBumping(r, pose, px, pz)) assert.fail(`seen at t=${t.toFixed(2)}\n${label(r)}`);
         }
       }
     }

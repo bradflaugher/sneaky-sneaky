@@ -2,8 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { RNG, hashSeed } from '../src/core/rng.js';
 import { castRay, hasLineOfSight, findPath } from '../src/core/grid.js';
-import { buildTimeline, poseAt, angDiff, TURN_SPEED } from '../src/core/patrol.js';
-import { canSee, visionHit, peripheralVision, canChoke, inCone, detectRate, isBumping, rankFor, CHOKE_RANGE, CHOKE_REAR_ARC, DEFAULT_VISION, PERIPHERAL_HALF, CLOSE_STAND_RANGE, CALLOUT_RADIUS, guardsInEarshot, effectiveVision } from '../src/core/stealth.js';
+import { buildTimeline, poseAt, angDiff, TURN_SPEED, PATROL_TICK, GAZE_SWAY } from '../src/core/patrol.js';
+import { canSee, visionHit, isExposed, SHOULDER, peripheralVision, glimpseVision, glimpseRate, canChoke, inCone, detectRate, isBumping, rankFor, CHOKE_RANGE, CHOKE_REAR_ARC, DEFAULT_VISION, PERIPHERAL_HALF, CLOSE_STAND_RANGE, CALLOUT_RADIUS, guardsInEarshot, effectiveVision } from '../src/core/stealth.js';
 import { LOOT } from '../src/core/loot.js';
 import { THEME_IDS, THEMES } from '../src/core/themes.js';
 import { roomFromAscii } from './helpers.js';
@@ -58,6 +58,19 @@ test('line of sight: full walls block everyone, open floor blocks no one', () =>
   assert.equal(hasLineOfSight(ROOM, 1.5, 1.5, 6.5, 4.5, false), true);
   assert.equal(hasLineOfSight(ROOM, 1.5, 1.5, 6.5, 4.5, true), false, "cover in the way");
   assert.equal(hasLineOfSight(ROOM, 2.2, 2.2, 2.2, 2.2, true), true);
+});
+
+test('line of sight: no peeking through the pinhole where two blocks touch at a corner', () => {
+  for (const block of ['#', 'o']) {
+    const rows = ['......', `..${block}...`, `...${block}..`, '......'];
+    const room = roomFromAscii(rows);
+    // both diagonals through the shared corner at (3, 2)
+    assert.equal(hasLineOfSight(room, 4.5, 0.5, 1.5, 3.5, true), false);
+    assert.equal(hasLineOfSight(room, 1.5, 3.5, 4.5, 0.5, true), false);
+    const flipped = roomFromAscii(rows.map((r) => [...r].reverse().join('')));
+    assert.equal(hasLineOfSight(flipped, 1.5, 0.5, 4.5, 3.5, true), false);
+    assert.equal(hasLineOfSight(flipped, 4.5, 3.5, 1.5, 0.5, true), false);
+  }
 });
 
 test('line of sight is symmetric', () => {
@@ -161,6 +174,41 @@ test('peripheral vision: catches close flanks, shrinks when crouched, and leaves
   assert.equal(visionHit(ROOM, byCover, 4.8, 2.5, true), null, 'crouched hidden behind cover peripherally');
 });
 
+test('no safe line: a standing thief is noticed across the room, a crouching one from closer', () => {
+  const hall = roomFromAscii(['#'.repeat(30), ...Array.from({ length: 9 }, () => `#${'.'.repeat(28)}#`), '#'.repeat(30)]);
+  const g = { x: 2.5, z: 5.5, ang: 0 };
+  const beyond = g.x + DEFAULT_VISION.range + 1.5; // just outside the focused gaze
+  assert.equal(visionHit(hall, g, beyond, 5.5, false), 'glimpse');
+  assert.equal(visionHit(hall, g, beyond, 5.5, true), 'glimpse', 'crouching does not make the edge safe');
+  assert.equal(visionHit(hall, g, 18, 5.5, false), 'glimpse', 'standing: seen from the far end');
+  assert.equal(visionHit(hall, g, 18, 5.5, true), null, 'crouched: too far to make out');
+  assert.equal(visionHit(hall, g, 5.5, 9.0, true), 'glimpse', 'well off to one side of the focused gaze');
+  assert.equal(visionHit(ROOM, { x: 1.5, z: 2.5, ang: 0 }, 6.5, 2.5, true), null, 'cover still hides a crouching thief');
+  // the solver relies on the crouched glimpse covering the whole focused gaze
+  const low = glimpseVision(DEFAULT_VISION, true);
+  assert.ok(low.range >= DEFAULT_VISION.range && low.half >= DEFAULT_VISION.half);
+});
+
+test('a crack thinner than a pair of shoulders gives nobody away', () => {
+  // Two crates touching at a corner leave a sliver of view on the far side.
+  const room = roomFromAscii(['...............', '...o...........', '.......o.......', '...............']);
+  const g = { x: 0.5, z: 2.08, ang: 0 };
+  const inCrack = [];
+  for (let z = 1; z < 2; z += 0.005) if (hasLineOfSight(room, g.x, g.z, 13.5, z, true)) inCrack.push(z);
+  assert.ok(inCrack.length > 0 && inCrack.length * 0.005 < SHOULDER, `sliver is ${inCrack.length * 0.005} m wide`);
+  for (const z of inCrack) assert.equal(isExposed(room, g, 13.5, z, true), false, `noticed through a crack at z=${z}`);
+  assert.equal(isExposed(room, g, 2.5, 2.5, true), true, 'open floor');
+});
+
+test('glimpses are slow, distance softens them, running draws the eye, freezing low defeats them', () => {
+  assert.ok(glimpseRate(5, 18, false, 1) < detectRate(5, 8.5, false));
+  assert.ok(glimpseRate(5, 18, false, 1) > glimpseRate(17, 18, false, 1));
+  assert.ok(glimpseRate(10, 18, false, 4.4) > glimpseRate(10, 18, false, 1.5));
+  assert.ok(glimpseRate(10, 18, false, 0) > 0, 'standing still in the open is not hiding');
+  assert.ok(glimpseRate(8, 11, true, 2.5) > 0);
+  assert.equal(glimpseRate(8, 11, true, 0), 0);
+});
+
 test('bumping into the front of a guard is noticed; behind is not', () => {
   const g = { x: 5.5, z: 1.5, ang: 0 };
   assert.equal(isBumping(ROOM, g, 6.1, 1.5), true);
@@ -172,7 +220,7 @@ test('detection is faster up close and slower when crouched', () => {
   assert.ok(detectRate(1, 7, false) > detectRate(4, 7, false));
   assert.ok(detectRate(4, 7, false) > detectRate(7, 7, false));
   assert.ok(detectRate(4, 7, true) < detectRate(4, 7, false));
-  assert.ok(1 / detectRate(7, 7, false) > 1, 'about a second of grace at the edge');
+  assert.ok(1 / detectRate(7, 7, false) > 1, 'over a second of grace at the edge');
   assert.ok(1 / detectRate(0.5, 7, false) < 0.3);
 });
 
@@ -181,6 +229,9 @@ test('rank: ghost + fast = S, knockouts and dawdling cost you', () => {
   assert.equal(rankFor({ time: 30, par: 30, knockouts: 0, closeCalls: 0 }).ghost, true);
   assert.equal(rankFor({ time: 30, par: 30, knockouts: 2, closeCalls: 0 }).rank, 'A');
   assert.equal(rankFor({ time: 30, par: 30, knockouts: 2, closeCalls: 0 }).ghost, false);
+  assert.equal(rankFor({ time: 30, par: 30, knockouts: 2, closeCalls: 0, takedowns: 2 }).rank, 'S', 'hands-on takedowns are free');
+  assert.equal(rankFor({ time: 30, par: 30, knockouts: 2, closeCalls: 0, takedowns: 2 }).ghost, false);
+  assert.equal(rankFor({ time: 30, par: 30, knockouts: 0, closeCalls: 0, takedowns: 2 }).score, 100, 'skipping them earns no more than full marks');
   assert.equal(rankFor({ time: 300, par: 30, knockouts: 3, closeCalls: 3 }).rank, 'B');
 });
 
@@ -204,10 +255,27 @@ test('patrol timelines: continuous, periodic, constant speed', () => {
       assert.ok(turned <= TURN_SPEED * dt + 1e-6 || moved > 0 || turned < 1e-6, `${def.kind} snapped heading at t=${t}`);
       prev = p;
     }
+    const ticks = tl.period / PATROL_TICK;
+    assert.ok(Math.abs(ticks - Math.round(ticks)) < 1e-6, `${def.kind} laps last a whole number of ticks`);
     const a = poseAt(tl, 1.234, {});
     const b = poseAt(tl, 1.234 + tl.period * 3, {});
     assert.ok(Math.hypot(a.x - b.x, a.z - b.z) < 1e-6);
   }
+});
+
+test('walking guards sweep their gaze without snapping it', () => {
+  const tl = buildTimeline({ kind: 'pingpong', pts: [{ x: 1.5, z: 2.5 }, { x: 9.5, z: 2.5 }], speed: 1.5, wait: 1 });
+  let widest = 0;
+  let prev = poseAt(tl, 0, {}).ang;
+  for (let t = 0.02; t < tl.period * 2; t += 0.02) {
+    const p = poseAt(tl, t, {});
+    assert.ok(Math.abs(angDiff(prev, p.ang)) <= TURN_SPEED * 0.02 + 1e-6, `gaze snapped at t=${t}`);
+    assert.ok(Math.abs(p.sway) <= GAZE_SWAY + 1e-9);
+    if (!p.moving) assert.equal(p.sway, 0);
+    widest = Math.max(widest, Math.abs(p.sway));
+    prev = p.ang;
+  }
+  assert.ok(widest > GAZE_SWAY * 0.9, 'actually sweeps');
 });
 
 test('ping-pong reaches both ends and walks back along the same line', () => {

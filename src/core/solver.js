@@ -9,13 +9,15 @@
 //                  wait, crawl vents and flip switches. Vision is padded so
 //                  the discrete proof holds up for continuous movement.
 //
-// A room that passes solveStealth is always beatable as a perfect ghost.
+// A room that passes solveStealth with every guard is beatable as a perfect
+// ghost. The generator also runs it with a few guards left out, to prove a
+// "hands-on" room opens up once those guards are asleep or lured away.
 
 import { FLOOR, DIRS4, hasLineOfSight } from './grid.js';
-import { poseAt } from './patrol.js';
-import { peripheralVision } from './stealth.js';
+import { poseAt, PATROL_TICK } from './patrol.js';
+import { peripheralVision, glimpseVision } from './stealth.js';
 
-export const STEP_DT = 0.4; // seconds per solver step (one cell at crouch speed)
+export const STEP_DT = PATROL_TICK * 4; // seconds per solver step (one cell at crouch speed)
 export const SOLVER_PAD_RANGE = 0.75;
 export const SOLVER_PAD_ANGLE = 0.14;
 const NEAR_RADIUS = 1.6; // never route this close to an awake guard
@@ -94,12 +96,18 @@ export function solveTopology(room) {
 }
 
 // Sample points inside a cell; a cell is unsafe if any of them is visible.
+// Routes run along the axes, so those are sampled more finely than SHOULDER:
+// any view wide enough to notice someone through takes in at least one point.
 const SAMPLE_OFFSETS = [
   [0, 0],
   [0.42, 0],
   [-0.42, 0],
   [0, 0.42],
   [0, -0.42],
+  [0.21, 0],
+  [-0.21, 0],
+  [0, 0.21],
+  [0, -0.21],
   [0.3, 0.3],
   [-0.3, 0.3],
   [0.3, -0.3],
@@ -112,9 +120,12 @@ export function markVisible(room, guards, t, out) {
   const pose = {};
   for (const g of guards) {
     poseAt(g.timeline, t, pose);
-    const range = g.vis.range + SOLVER_PAD_RANGE;
+    // A crouched glimpse reaches past the focused gaze in both range and angle,
+    // so it alone bounds everything a guard sees in front of them.
+    const glimpse = glimpseVision(g.vis, true);
+    const range = glimpse.range + SOLVER_PAD_RANGE;
     const range2 = range * range;
-    const half = g.vis.half + SOLVER_PAD_ANGLE;
+    const half = glimpse.half + SOLVER_PAD_ANGLE;
     const cosHalf = Math.cos(half);
     const sinHalf = Math.sin(half);
     const periph = peripheralVision(g.vis, true);
@@ -180,13 +191,15 @@ export function markVisible(room, guards, t, out) {
 /**
  * Time-expanded ghost-route search.
  * guards: [{ timeline, vis: {range, half} }]
+ * `sightCache` (a Map) remembers what each guard sees when, so solving the same
+ * squad again with some of them left out costs next to nothing.
  * Returns { ok, steps, time, path? } where path is
  *   [{ step, cx, cy, flags, vent }] (vent=true: arrived by crawling a vent).
  */
-export function solveStealth(room, guards, { maxSteps = 0, wantPath = false } = {}) {
+export function solveStealth(room, guards, { maxSteps = 0, wantPath = false, sightCache = new Map() } = {}) {
   // Default horizon grows with the room: 2 minutes for a starter room, about
-  // 5 for a mega-facility with switch errands.
-  if (!maxSteps) maxSteps = 300 + Math.floor((room.w * room.h) / 3);
+  // 3.5 for a mega-facility with switch errands.
+  if (!maxSteps) maxSteps = 240 + Math.floor((room.w * room.h) / 5);
   const st = buildStatics(room);
   const { w, h, n, nf } = st;
   const S = n * nf;
@@ -195,15 +208,25 @@ export function solveStealth(room, guards, { maxSteps = 0, wantPath = false } = 
   const cells = room.cells;
 
   // unsafe(k) = visible at any of the quarter-step samples around step k.
-  const visCache = new Map();
-  const visAt = (m) => {
-    let v = visCache.get(m);
-    if (!v) {
-      v = markVisible(room, guards, Math.max(0, (m * STEP_DT) / 4), new Uint8Array(n));
-      visCache.set(m, v);
-      visCache.delete(m - 16);
+  const frames = guards.map((g) => {
+    if (!sightCache.has(g)) sightCache.set(g, []);
+    return sightCache.get(g);
+  });
+  // Patrols repeat exactly every `laps` quarter-steps, so one lap is all there is.
+  const laps = guards.map((g) => Math.max(1, Math.round(g.timeline.period / PATROL_TICK)));
+  const scratch = new Uint8Array(n);
+  /** Cells guard gi can see at quarter-step m. */
+  const seenAt = (gi, m) => {
+    m = Math.max(0, m) % laps[gi];
+    let seen = frames[gi][m];
+    if (!seen) {
+      scratch.fill(0);
+      markVisible(room, [guards[gi]], m * PATROL_TICK, scratch);
+      const list = [];
+      for (let i = 0; i < n; i++) if (scratch[i]) list.push(i);
+      seen = frames[gi][m] = Uint16Array.from(list);
     }
-    return v;
+    return seen;
   };
   const unsafeCache = new Map();
   const unsafeAt = (k) => {
@@ -211,8 +234,10 @@ export function solveStealth(room, guards, { maxSteps = 0, wantPath = false } = 
     if (!u) {
       u = new Uint8Array(n);
       for (let m = 4 * k - 2; m <= 4 * k + 2; m++) {
-        const v = visAt(m);
-        for (let i = 0; i < n; i++) u[i] |= v[i];
+        for (let gi = 0; gi < guards.length; gi++) {
+          const seen = seenAt(gi, m);
+          for (let i = 0; i < seen.length; i++) u[seen[i]] = 1;
+        }
       }
       unsafeCache.set(k, u);
       unsafeCache.delete(k - 3);

@@ -347,7 +347,7 @@ export class UI {
     this.show('fail');
   }
 
-  showClear({ rank, ghost, time, par, knockouts, closeCalls, loot, venue, isNew, streak, meta, infinite }) {
+  showClear({ rank, ghost, time, par, knockouts, takedowns = 0, closeCalls, loot, venue, isNew, streak, meta, infinite }) {
     $('clear-meta').textContent = meta || '';
     const r = $('rank');
     r.textContent = rank;
@@ -359,7 +359,7 @@ export class UI {
     $('clear-flavor').textContent = `${loot.tagline} ${venue}.`;
     $('st-time').textContent = fmtTime(time);
     $('st-par').textContent = fmtTime(par);
-    $('st-ko').textContent = String(knockouts);
+    $('st-ko').textContent = takedowns ? `${knockouts} (${takedowns} free)` : String(knockouts);
     $('st-cc').textContent = String(closeCalls);
     const badges = $('badges');
     badges.textContent = '';

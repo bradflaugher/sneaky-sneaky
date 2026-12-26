@@ -7,6 +7,7 @@ import { PRESETS, PRESET_IDS, gameTypeOf } from '../src/core/difficulty.js';
 import { loadSave, storeSave, recordLoot, recordRoom, modeCaseFiles, modeSummaryLine, entryModes, vaultEntries, vaultSummary, caseFileCards, catalogClosed, GAME_MODES, CASE_FILE_MODES, GAME_MODE_IDS, DEFAULT_MODE, MAX_VAULT } from '../src/game/save.js';
 import { CASE_CATALOG, CASE_RARITIES, casesByRarity, caseById, caseByLootId, caseRoomSpec, describeCase } from '../src/core/caseCatalog.js';
 import { generateRoom, rollFlavour, LAYOUT_STYLES } from '../src/core/generator.js';
+import { onDuty } from './helpers.js';
 import { solveTopology, solveStealth } from '../src/core/solver.js';
 import { MISSION_VERBS } from '../src/core/loot.js';
 import { resolveMods } from '../src/core/difficulty.js';
@@ -354,7 +355,7 @@ test('catalog: sample cases of every rarity generate verified rooms with their e
       assert.equal(room.loot.info, c.loot, 'the exact catalog target');
       assert.equal(room.loot.item, c.loot.id);
       assert.ok(solveTopology(room).ok, `${c.id} is reachable`);
-      assert.ok(solveStealth(room, room.guards).ok, `${c.id} has a ghost route`);
+      assert.ok(solveStealth(room, onDuty(room)).ok, `${c.id} has a proven route`);
       // without the override the seed rolls the very same target and address
       const plain = generateRoom({ seed: c.seed, level: c.level, theme: c.themeId, layout: c.layoutStyle, mods: resolveMods({ difficulty: 'operative' }) });
       assert.deepEqual(plain.loot.info, c.loot);

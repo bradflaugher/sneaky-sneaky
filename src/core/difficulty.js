@@ -6,9 +6,9 @@ export const PRESETS = {
     id: 'tourist',
     name: 'Tourist',
     tag: 'Relaxed',
-    blurb: 'Sleepy guards, short cones, slow patrols. Enjoy the scenery.',
+    blurb: 'Sleepy guards, short sight, slow patrols. Enjoy the scenery.',
     detect: 0.65, // detection meter fill rate
-    vision: 0.88, // cone range (and, more gently, width)
+    vision: 0.88, // sight range (and, more gently, width)
     speed: 0.88, // patrol walking + sweeping speed
     density: 0.8, // guard count
     puzzleShift: -1, // lasers / extra vents arrive this many tiers earlier (+) or later (-)
@@ -18,7 +18,7 @@ export const PRESETS = {
     id: 'operative',
     name: 'Operative',
     tag: 'Classic',
-    blurb: 'The intended experience. Fair cones, fair guards.',
+    blurb: 'The intended experience. Watchful guards, fair odds.',
     detect: 1,
     vision: 1,
     speed: 1,
@@ -30,7 +30,7 @@ export const PRESETS = {
     id: 'shadow',
     name: 'Shadow',
     tag: 'Hard',
-    blurb: 'Sharper eyes, longer cones, brisk patrols, lasers early.',
+    blurb: 'Sharper eyes, longer sight, brisk patrols, lasers early.',
     detect: 1.35,
     vision: 1.12,
     speed: 1.14,
@@ -42,7 +42,7 @@ export const PRESETS = {
     id: 'master',
     name: 'Ghost Master',
     tag: 'Extreme',
-    blurb: 'Razor detection, sweeping cones, crowded sprawling compounds.',
+    blurb: 'Razor detection, eagle eyes, crowded sprawling compounds.',
     detect: 1.7,
     vision: 1.22,
     speed: 1.25,

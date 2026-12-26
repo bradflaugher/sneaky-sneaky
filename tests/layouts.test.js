@@ -7,7 +7,7 @@ import { buildTimeline } from '../src/core/patrol.js';
 import { resolveMods, PRESET_IDS } from '../src/core/difficulty.js';
 import { THEME_IDS } from '../src/core/themes.js';
 import { ductPath } from '../src/core/ducts.js';
-import { floodFromStart } from './helpers.js';
+import { floodFromStart, onDuty } from './helpers.js';
 
 const LEVELS = [1, 2, 3, 5, 8, 11, 15, 20];
 const PER_LEVEL = 3;
@@ -96,7 +96,7 @@ test('every style: chambers tile the floor, walls on the border, all floor conne
 test('every style: 100% verified by solveTopology and solveStealth', () => {
   for (const { room: r } of rooms) {
     assert.ok(solveTopology(r).ok, label(r));
-    const res = solveStealth(r, r.guards.map((g) => ({ timeline: buildTimeline(g), vis: g.vis })));
+    const res = solveStealth(r, onDuty(r).map((g) => ({ timeline: buildTimeline(g), vis: g.vis })));
     assert.ok(res.ok, `no perfect-ghost route\n${label(r)}`);
     assert.equal(res.steps, r.ghostSteps);
     assert.ok(r.par > 0);

@@ -94,7 +94,7 @@ export class SetupPanel {
       d.append(wrap);
     };
     slider('alert', 'GUARD ALERTNESS', ALERT_RANGE, (m) => `Guards notice you ${m.detect.toFixed(2)}× as fast as Operative.`);
-    slider('vision', 'VISION RANGE', VISION_RANGE, (m) => `Cones reach ${m.vision.toFixed(2)}× as far as Operative.`);
+    slider('vision', 'VISION RANGE', VISION_RANGE, (m) => `Guards see ${m.vision.toFixed(2)}× as far as Operative.`);
     const reset = el('button', 'chip', 'Reset sliders');
     reset.addEventListener('click', () => {
       this.onClick();
